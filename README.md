@@ -28,6 +28,20 @@ KumiDocs runs on Bun only. The server, the build, the unit tests and the browser
 - **PDF export**: pages (A4) and slide decks (landscape)
 - **SSO**: any reverse proxy that forwards an email header (oauth2-proxy, Authelia, etc.)
 
+## Commands
+
+```bash
+bunx kumidocs                     # start the server (same as "bunx kumidocs run")
+bunx kumidocs run --repo ~/docs   # start the server explicitly
+bunx kumidocs render docs/intro   # print one page as standalone HTML
+bunx kumidocs doctor              # check repo, config, git remote and port
+```
+
+`render` uses the page template named by `page:` in the page frontmatter and
+applies the same inliner as "Copy as HTML". Add `-o page.html` to write a file
+instead of stdout. Pages without a template render as plain markdown with a
+warning.
+
 ## Options
 
 Point KumiDocs at a different repo, port or listen address:

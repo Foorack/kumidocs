@@ -21,7 +21,21 @@ KumiDocs is configured through environment variables and a `.kumidocs.json` file
 | `KUMIDOCS_DISABLE_GRAVATAR` | `false`               | Never contact Gravatar; avatars show initials only |
 | `KUMIDOCS_JWKS_BASE64`      | _unset_               | Base64 JWKS for verifying JWTs in the auth header  |
 
-Every variable also has a command-line flag (run `bunx kumidocs --help`). Unknown flags are rejected, so a typo cannot silently change behaviour. The instance name is not an environment variable; set `instanceName` in `.kumidocs.json`.
+Every variable also has a command-line flag (run `bunx kumidocs run --help`). Unknown flags are rejected, so a typo cannot silently change behaviour. The instance name is not an environment variable; set `instanceName` in `.kumidocs.json`.
+
+## Commands
+
+```bash
+bunx kumidocs                     # start the server (default)
+bunx kumidocs run --repo ~/docs   # start the server explicitly
+bunx kumidocs render docs/intro   # render one page to standalone HTML
+bunx kumidocs doctor              # check repo, config, git remote and port
+```
+
+`render` takes a repo-relative markdown path. It applies the page template from
+`page:` frontmatter and the same inliner as "Copy as HTML". Use `-o` or `--out`
+to write a file instead of stdout. The repo is always set with `--repo`; there
+is no positional repo argument.
 
 ### KUMIDOCS_AUTH_HEADER
 

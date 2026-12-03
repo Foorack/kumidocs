@@ -3,7 +3,7 @@ import { readdir, stat } from "node:fs/promises";
 import { parseUser, setJwtJwks, setPermissions, setReadonly } from "./server/auth";
 import { readTextFile, writeFileBytes } from "./server/runtime";
 import ConfigError from "./server/config-error";
-import { loadConfig } from "./server/config";
+import { loadCli } from "./server/cli";
 import {
   IGNORED_NAMES,
   consumeWritten,
@@ -31,9 +31,9 @@ import buildRoutes, { serveCatchAll } from "./server/router";
 import type { KumiDocsPermissions } from "./server/auth";
 import { startServer } from "./server/http-server";
 
-let config: ReturnType<typeof loadConfig>;
+let cli: ReturnType<typeof loadCli>;
 try {
-  config = loadConfig();
+  cli = loadCli();
 } catch (error: unknown) {
   if (error instanceof Error && error.name === "ExitRequestError" && "exitCode" in error) {
     // oxlint-disable-next-line unicorn/no-process-exit, typescript/no-unsafe-type-assertion
@@ -45,6 +45,29 @@ try {
     process.exit(2);
   }
   throw error;
+}
+
+const { command, config } = cli;
+
+if (command === "doctor") {
+  // Loaded on demand so the server bundle does not carry CLI-only code.
+  const { default: runDoctor } = await import("./server/commands/doctor");
+  // oxlint-disable-next-line unicorn/no-process-exit
+  process.exit(await runDoctor(config));
+}
+
+if (command === "render") {
+  const { runRender } = await import("./server/commands/render");
+  try {
+    await runRender(config, cli.page, cli.out);
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error(`kumidocs: ${message}`);
+    // oxlint-disable-next-line unicorn/no-process-exit
+    process.exit(1);
+  }
+  // oxlint-disable-next-line unicorn/no-process-exit
+  process.exit(0);
 }
 
 // Validate repo

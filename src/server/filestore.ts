@@ -124,10 +124,21 @@ async function scanDir(basePath: string, dirPath: string, ig: IgnoreChecker): Pr
   );
 }
 
-async function loadFilestore(config: Config, ig: IgnoreChecker): Promise<void> {
+interface LoadFilestoreOptions {
+  /** Keep stdout clean for command output such as `render`. */
+  quiet?: boolean;
+}
+
+async function loadFilestore(
+  config: Pick<Config, "repoPath">,
+  ig: IgnoreChecker,
+  options: LoadFilestoreOptions = {},
+): Promise<void> {
   fileCache.clear();
   await scanDir(config.repoPath, config.repoPath, ig);
-  console.log(`Filestore: loaded ${String(fileCache.size)} files`);
+  if (options.quiet !== true) {
+    console.log(`Filestore: loaded ${String(fileCache.size)} files`);
+  }
 }
 
 function getFile(filePath: string): string | undefined {
@@ -278,6 +289,7 @@ function buildFileTree(): TreeNode[] {
 }
 
 export {
+  type LoadFilestoreOptions,
   addToCache,
   buildFileTree,
   consumeWritten,

@@ -121,6 +121,14 @@ const buildFrontmatter = (meta: PageMeta): string => {
   return `---\n${lines.join("\n")}\n---\n`;
 };
 
+/** Humanised page title from a file path, used when no heading exists. */
+function pathToTitle(filePath: string): string {
+  return (filePath.split("/").pop() ?? filePath)
+    .replace(/\.md$/u, "")
+    .replaceAll(/[-_]/gu, " ")
+    .replaceAll(/\b\w/gu, (char) => char.toUpperCase());
+}
+
 /** Return the text of the first `# Heading` line in a markdown body, or undefined. */
 const extractHeadingTitle = (body: string): string | undefined => {
   const HEADING_PREFIX = "# ";
@@ -133,4 +141,4 @@ const extractHeadingTitle = (body: string): string | undefined => {
 };
 
 export type { PageMeta };
-export { parseFrontmatter, buildFrontmatter, extractHeadingTitle };
+export { parseFrontmatter, buildFrontmatter, extractHeadingTitle, pathToTitle };

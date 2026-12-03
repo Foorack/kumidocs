@@ -52,6 +52,19 @@ Each has a matching CLI flag. Unknown flags are rejected at startup.
 The instance name is `instanceName` in `.kumidocs.json`, not an env var.
 ```
 
+**Commands:** the first positional argument is the command, and `run` is the
+default when none is given.
+
+- `run` - start the server. All options above apply.
+- `render <page> [-o <file>]` - render one markdown page to standalone HTML
+  using its `page:` template and the Copy-as-HTML inliner. Stdout by default;
+  `-o` writes a file. A page with no template renders as plain markdown and
+  warns. Only `--repo` applies.
+- `doctor` - check the repo path, `.git`, `.kumidocs.json`, git remote and
+  port. Read-only; exits 1 when a check fails. Only `--repo` applies.
+
+The repo is always passed with `--repo`. A bare positional path is rejected.
+
 **Startup:** validate repo path → `git pull --rebase` → read `.kumidocs.json` → load file tree into memory → build MiniSearch index → start HTTP+WS server → schedule pull loop.
 
 `compose.yaml` in repo root uses `oven/bun:latest` directly.

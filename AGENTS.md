@@ -142,6 +142,8 @@ Full list: `bun src/index.ts --help`. The instance name comes from `instanceName
 bun run dev           # Dev server with hot reload
 bun run build         # Production build
 bun run start         # Run production build
+bun run start -- render docs/writing  # Render one page to standalone HTML
+bun run start -- doctor               # Check repo, config, git remote, port
 bun run lint          # oxlint
 bun run format        # oxfmt
 bun run format:check  # oxfmt, fail on unformatted files (used in CI)

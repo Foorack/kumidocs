@@ -1,6 +1,5 @@
 import ConfigError from "./config-error";
 import path from "node:path";
-import pkg from "@root/package.json";
 import { runtimeEnv } from "./runtime";
 
 // ExitRequest - thrown instead of process.exit() for clean exit handling
@@ -227,7 +226,7 @@ const OPTIONS: OptionDef[] = [
   },
 ];
 
-// Help / version
+// Merge: CLI > ENV > default
 
 const defaultValue = (opt: OptionDef): Config[keyof Config] => {
   if (typeof opt.default === "function") {
@@ -235,40 +234,6 @@ const defaultValue = (opt: OptionDef): Config[keyof Config] => {
   }
   return opt.default;
 };
-
-const FLAG_COLUMN_WIDTH = 22;
-
-const printHelp = (): void => {
-  const lines = [
-    `kumidocs v${pkg.version}: ${pkg.description}`,
-    "",
-    "Usage:",
-    "  bunx kumidocs [repo] [options]",
-    "",
-    "Arguments:",
-    "  repo                     Path to git repository (same as --repo)",
-    "",
-    "Options:",
-  ];
-  for (const opt of OPTIONS) {
-    const flagStr = opt.flags.join(", ").padEnd(FLAG_COLUMN_WIDTH);
-    const rawDefault = defaultValue(opt);
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-    const rl = rawDefault as { count: number; windowMs: number };
-    const defaultStr =
-      typeof rawDefault === "object"
-        ? `${String(rl.count)}/${String(rl.windowMs)}`
-        : String(rawDefault);
-    lines.push(`  ${flagStr} ${opt.description} (default: ${defaultStr}, env: ${opt.env})`);
-  }
-  lines.push(
-    "  -h, --help               Show this help",
-    "  -v, --version            Show version",
-  );
-  process.stdout.write(`${lines.join("\n")}\n`);
-};
-
-// Parser
 
 // opt.coerce return type is correct at runtime; confine unsoundness here.
 const setConfigKey = (config: Config, key: keyof Config, value: Config[keyof Config]): void => {
@@ -283,61 +248,27 @@ const applyEnv = (opt: OptionDef, envValue: string | undefined): Config[keyof Co
   return defaultValue(opt);
 };
 
-const loadConfig = (): Config => {
-  const args = process.argv.slice(2);
-
-  if (args.includes("--help") || args.includes("-h")) {
-    printHelp();
-    throw new ExitRequestError(0);
-  }
-  if (args.includes("--version") || args.includes("-v")) {
-    process.stdout.write(`${pkg.version}\n`);
-    throw new ExitRequestError(0);
-  }
-
-  const cliOverrides: Partial<Config> = {};
-
-  for (let argIdx = 0; argIdx < args.length; argIdx += 1) {
-    const arg = args[argIdx];
-    const opt = OPTIONS.find((option) => option.flags.includes(arg ?? ""));
-    if (opt) {
-      if (opt.needsValue === false) {
-        // Boolean flags: presence alone sets the value to true
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        (cliOverrides as Record<keyof Config, Config[keyof Config]>)[opt.key] =
-          true as Config[keyof Config];
-      } else {
-        const raw = args.at(argIdx + 1) ?? "";
-        if (raw === "") {
-          fatal(`${String(opt.flags.at(0))} requires a value.`);
-        }
-        // oxlint-disable-next-line typescript/no-unsafe-type-assertion
-        (cliOverrides as Record<keyof Config, Config[keyof Config]>)[opt.key] = opt.coerce(raw);
-        argIdx += 1;
-      }
-    } else if (arg === undefined || arg === "") {
-      continue;
-    } else if (arg.startsWith("-")) {
-      // A typo like --read-only must not silently start a writable server.
-      fatal(`Unknown option: ${arg}. Run with --help to see all options.`);
-    } else if (cliOverrides.repoPath === undefined || cliOverrides.repoPath === "") {
-      // Bare positional argument - treat as --repo
-      cliOverrides.repoPath = path.resolve(arg);
-    } else {
-      fatal(`Unexpected argument: ${arg}. Only one repo path can be given.`);
-    }
-  }
-
-  // Merge: CLI > ENV > default
+/**
+ * Build the typed config from CLI overrides.
+ *
+ * `envKeys` limits which options read their environment variable. Commands
+ * such as render and doctor only care about the repo, so an unrelated broken
+ * KUMIDOCS_PORT must not block them.
+ */
+const buildConfig = (overrides: Partial<Config>, envKeys?: ReadonlySet<keyof Config>): Config => {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   const config = {} as Config;
   for (const opt of OPTIONS) {
-    const cli = cliOverrides[opt.key];
-    setConfigKey(config, opt.key, cli ?? applyEnv(opt, runtimeEnv[opt.env]));
+    const cli = overrides[opt.key];
+    if (cli !== undefined) {
+      setConfigKey(config, opt.key, cli);
+      continue;
+    }
+    const useEnv = envKeys === undefined || envKeys.has(opt.key);
+    setConfigKey(config, opt.key, useEnv ? applyEnv(opt, runtimeEnv[opt.env]) : defaultValue(opt));
   }
-
   return config;
 };
 
-export type { Config };
-export { ExitRequestError, loadConfig };
+export type { Config, OptionDef };
+export { ExitRequestError, OPTIONS, buildConfig, defaultValue };

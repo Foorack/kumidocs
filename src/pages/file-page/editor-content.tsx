@@ -12,18 +12,11 @@ import type { SlideThemeMap } from "@/lib/slide";
 import { SlideViewer } from "@/components/editor/slides/viewer";
 import addOverlayToPdf from "@/components/editor/slides/pdf-overlay";
 import { extensionToType } from "@/lib/filetypes";
-import { extractHeadingTitle } from "@/lib/frontmatter";
+import { extractHeadingTitle, pathToTitle } from "@/lib/frontmatter";
 import type { PageTemplateMap } from "@/lib/page";
 import { resolvePageTemplate } from "@/lib/page";
 import PageViewer from "@/components/viewer/page-viewer";
 import type { PageViewerHandle } from "@/components/viewer/page-viewer";
-
-function pathToTitle(path: string): string {
-  return (path.split("/").pop() ?? path)
-    .replace(/\.md$/u, "")
-    .replaceAll(/[-_]/gu, " ")
-    .replaceAll(/\b\w/gu, (char) => char.toUpperCase());
-}
 
 // Derived-value helpers
 

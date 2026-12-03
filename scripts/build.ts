@@ -104,6 +104,9 @@ const result = await Bun.build({
   entrypoints: [join(root, "src/index.ts")],
   minify: true,
   outdir: distDir,
+  // Keep CLI-only code out of the server entry. The render command pulls in
+  // React and Streamdown, which every server start would otherwise carry.
+  splitting: true,
   target: "bun",
 });
 
