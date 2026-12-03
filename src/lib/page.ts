@@ -5,8 +5,10 @@ interface PageTemplateDef {
   /**
    * Raw HTML template string.
    * Use `{{content}}` to inject the rendered markdown body.
-   * `{{title}}`, `{{date}}`, and custom `{{pageVars}}` are also interpolated.
-   * CSS in the template is inlined via juice when the user copies as HTML.
+   * `{{title}}` and `{{date}}` are filled in, and `page-var-<name>`
+   * frontmatter fills `{{name}}`.
+   * Utility styles are inlined when the page is copied as HTML or rendered
+   * with `kumidocs render`.
    */
   template: string;
   /** Optional human-readable description shown in the Page Themes grid. */

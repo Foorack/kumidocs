@@ -67,15 +67,22 @@ Place this file in the root of your repository. KumiDocs re-reads it after every
       "bg": "#0f172a",
       "fg": "#f8fafc"
     }
+  },
+  "pageTemplates": {
+    "announcement": {
+      "description": "Internal announcement",
+      "template": "<div style=\"padding: 48px\"><h1>{{title}}</h1>{{content}}</div>"
+    }
   }
 }
 ```
 
-| Key            | Type     | Description                                                                    |
-| -------------- | -------- | ------------------------------------------------------------------------------ |
-| `instanceName` | string   | Instance display name shown in the top bar                                     |
-| `editors`      | string[] | Email addresses allowed to edit. All authenticated users can view.             |
-| `slideThemes`  | object   | Custom slide theme definitions. See [Custom Themes](docs/slides/custom-themes) |
+| Key             | Type     | Description                                                                    |
+| --------------- | -------- | ------------------------------------------------------------------------------ |
+| `instanceName`  | string   | Instance display name shown in the top bar                                     |
+| `editors`       | string[] | Email addresses allowed to edit. All authenticated users can view.             |
+| `slideThemes`   | object   | Custom slide theme definitions. See [Custom Themes](docs/slides/custom-themes) |
+| `pageTemplates` | object   | Page mode templates, keyed by the name used in `page:` frontmatter             |
 
 ### editors
 
@@ -88,6 +95,30 @@ Any authenticated user can **view** pages. Only users listed in `editors` can **
 ```
 
 To allow all authenticated users to edit, set `editors` to an empty array `[]` or omit the key entirely.
+
+### pageTemplates
+
+Each entry has a `template` string and an optional `description`. The template
+is HTML with a `{{content}}` slot for the rendered markdown. `{{title}}` and
+`{{date}}` are filled automatically, and `page-var-<name>` frontmatter fills
+`{{name}}`.
+
+```json
+{
+  "pageTemplates": {
+    "announcement": {
+      "description": "Internal announcement",
+      "template": "<div style=\"padding: 48px\"><h1>{{title}}</h1>{{content}}</div>"
+    }
+  }
+}
+```
+
+Template markup is sanitized: scripts, iframes, forms and event handlers are
+removed. A page selects a template with `page: announcement` in its
+frontmatter. In the app, **Copy as HTML** exports the rendered page as a
+standalone document; `bunx kumidocs render path/to/page.md` does the same in a
+terminal.
 
 ## Docker Compose
 

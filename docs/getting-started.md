@@ -19,6 +19,14 @@ KUMIDOCS_REPO_PATH=/path/to/your/repo bunx kumidocs
 
 KumiDocs starts on port `5864` by default. Open [http://localhost:5864](http://localhost:5864).
 
+Check the setup without starting the server:
+
+```bash
+bunx kumidocs doctor
+```
+
+`doctor` verifies the repo path, git metadata, `.kumidocs.json`, the git remote and that the configured port is free.
+
 > **Auth header required**: In production, KumiDocs reads the user identity from the `X-Auth-Request-User` header (set by your SSO proxy). In local development without a proxy you can pass any email directly.
 
 ## Running with Docker Compose

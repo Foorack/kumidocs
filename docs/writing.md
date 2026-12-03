@@ -21,13 +21,37 @@ paginate: true # show slide numbers (slides only)
 ---
 ```
 
-| Key           | Type    | Purpose                                             |
-| ------------- | ------- | --------------------------------------------------- |
-| `emoji`       | string  | Icon shown in sidebar, browser tab, and page header |
-| `description` | string  | Shown in search results                             |
-| `slides`      | boolean | Render this page as a slide deck                    |
-| `theme`       | string  | Slide deck theme. See [[Slide Decks]]               |
-| `paginate`    | boolean | Show `N / Total` badge on each slide                |
+| Key               | Type    | Purpose                                             |
+| ----------------- | ------- | --------------------------------------------------- |
+| `emoji`           | string  | Icon shown in sidebar, browser tab, and page header |
+| `description`     | string  | Shown in search results                             |
+| `slides`          | boolean | Render this page as a slide deck                    |
+| `theme`           | string  | Slide deck theme. See [[Slide Decks]]               |
+| `paginate`        | boolean | Show `N / Total` badge on each slide                |
+| `page`            | string  | Render as a branded page using a template           |
+| `page-var-<name>` | string  | Value for `{{name}}` in the page template           |
+
+### Page mode
+
+Set `page` to a template name from `pageTemplates` in `.kumidocs.json`. The
+viewer then renders the markdown inside that template instead of the normal
+prose layout. `{{title}}`, `{{date}}` and `{{content}}` are filled in
+automatically, and `page-var-<name>` frontmatter fills `{{name}}`:
+
+```yaml
+---
+page: announcement
+page-var-team: Platform
+---
+# Q4 Update
+
+The body goes into `{{content}}`.
+```
+
+In view mode, **Copy as HTML** in the `...` menu gives a self-contained
+document. From a terminal, the same output comes from
+`bunx kumidocs render path/to/page.md`. See
+[Configuration](docs/configuration) for the template format.
 
 ## Markdown Syntax
 
