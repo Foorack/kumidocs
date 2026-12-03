@@ -15,11 +15,14 @@ interface RunningServer {
 }
 
 const startInstance = (instance: Instance): RunningServer => {
-  const child = Bun.spawn(["bun", path.join(ROOT, "dist", "index.js"), instance.repoDir], {
-    env: { ...Bun.env, ...instance.env },
-    stderr: "inherit",
-    stdout: "inherit",
-  });
+  const child = Bun.spawn(
+    ["bun", path.join(ROOT, "dist", "index.js"), "--repo", instance.repoDir],
+    {
+      env: { ...Bun.env, ...instance.env },
+      stderr: "inherit",
+      stdout: "inherit",
+    },
+  );
   return { instance, process: child };
 };
 
