@@ -11,6 +11,14 @@ const HANDLED_BY_INLINER = new Set(["space-y-4"]);
 const DESCENDANT_SELECTOR = new Set(["divide-border", "divide-y"]);
 const RUNTIME_VARIABLE = /-\[var\(--[\w-]+\)\]$/u;
 
+/**
+ * Classes remark-gfm puts on the HTML it generates for Markdown, such as a
+ * task list. Nothing in `styles/globals.css` styles them, so there is no rule
+ * to inline and the export loses nothing. Warning about them would tell a
+ * template author to fix classes they never wrote.
+ */
+const MARKDOWN_SEMANTIC = new Set(["contains-task-list", "task-list-item"]);
+
 /** A colon outside brackets separates a variant from the utility it modifies. */
 function hasVariant(className: string): boolean {
   let depth = 0;
@@ -41,6 +49,9 @@ function nonInlineableReason(className: string): string | undefined {
   }
   if (RUNTIME_VARIABLE.test(className)) {
     return "runtime CSS variable with no fallback";
+  }
+  if (MARKDOWN_SEMANTIC.has(className)) {
+    return "no rule in the stylesheet";
   }
   return undefined;
 }

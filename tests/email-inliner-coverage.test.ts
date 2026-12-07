@@ -80,6 +80,15 @@ describe("rendered page coverage", () => {
     expect(result.warnings).toEqual([]);
   });
 
+  it("stays quiet about the classes remark-gfm adds to a task list", async () => {
+    const dir = await createRepo(PAGE_TEMPLATE, "---\npage: letter\n---\n\n- [ ] open\n- [x] done\n");
+    const result = await renderPageHtml({ page: "docs/hello.md", repoPath: dir });
+
+    expect(result.html).toContain("contains-task-list");
+    expect(nonInlineableReason("contains-task-list")).toBe("no rule in the stylesheet");
+    expect(result.warnings).toEqual([]);
+  });
+
   it("applies the template width, radius and cascade to the export", async () => {
     const dir = await createRepo(PAGE_TEMPLATE, PAGE_MARKDOWN);
     const result = await renderPageHtml({ page: "docs/hello.md", repoPath: dir });
