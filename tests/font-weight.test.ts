@@ -14,6 +14,11 @@ describe("font weight classes", () => {
   it("never uses font-medium or font-semibold", async () => {
     const offenders: string[] = [];
     for await (const rel of new Glob("**/*.{ts,tsx,css}").scan(srcDir)) {
+      // Generated files mirror the classes Tailwind emits for content markdown,
+      // which includes font-semibold. The rule is about what we write by hand.
+      if (rel.endsWith(".generated.ts")) {
+        continue;
+      }
       const lines = (await Bun.file(path.join(srcDir, rel)).text()).split("\n");
       for (const [index, line] of lines.entries()) {
         if (BANNED.test(line)) {
