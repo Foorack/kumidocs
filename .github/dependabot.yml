@@ -1,0 +1,10 @@
+version: 2
+
+# bun.lock is the only lockfile in this repo. Dependabot's `npm` ecosystem
+# looks for package-lock.json, yarn.lock or pnpm-lock.yaml and cannot read it,
+# so dependency updates never fired here. `bun` reads bun.lock directly.
+updates:
+    - package-ecosystem: "bun"
+      directory: "/"
+      schedule:
+          interval: "weekly"
