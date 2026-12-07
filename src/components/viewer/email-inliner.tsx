@@ -38,20 +38,28 @@ function declaredProperties(style: string): Set<string> {
   return names;
 }
 
-// A class's declarations are collected per property with the last one winning.
+// A browser resolves two classes that set the same property by stylesheet
+// order, not class-attribute order. The map carries each class's position in
+// the compiled stylesheet, so apply the earlier rule first and let the later
+// one win, the way the browser does.
 function addClassStyles(el: HTMLElement, existingStyle: string): string {
   // An inline style is the author's last word, so a class never overrides it.
   const fromInlineStyle = declaredProperties(existingStyle);
-  const collected = new Map<string, string>();
+  const styles: { declarations: string; index: number; rank: number }[] = [];
+  let index = 0;
   for (const className of el.classList) {
-    if (!Object.hasOwn(EMAIL_STYLES, className)) {
-      continue;
+    if (Object.hasOwn(EMAIL_STYLES, className)) {
+      const style = EMAIL_STYLES[className];
+      if (style !== undefined) {
+        styles.push({ declarations: style.declarations, index, rank: style.rank });
+      }
     }
-    const mapped = EMAIL_STYLES[className];
-    if (mapped === undefined) {
-      continue;
-    }
-    for (const declaration of mapped.declarations.split(";")) {
+    index += 1;
+  }
+  styles.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  const collected = new Map<string, string>();
+  for (const style of styles) {
+    for (const declaration of style.declarations.split(";")) {
       const colon = declaration.indexOf(":");
       if (colon <= 0) {
         continue;
