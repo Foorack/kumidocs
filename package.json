@@ -44,7 +44,7 @@
 	},
 	"dependencies": {
 		"@iconify-json/devicon": "1.2.71",
-		"@iconify-json/flag": "1.2.13",
+		"@iconify-json/flag": "1.2.16",
 		"@iconify-json/fluent-color": "1.2.21",
 		"@iconify-json/glyphs-poly": "1.2.0",
 		"@iconify-json/logos": "1.2.17",
