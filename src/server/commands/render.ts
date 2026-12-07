@@ -10,6 +10,7 @@ import { math } from "@streamdown/math";
 import { mermaid } from "@streamdown/mermaid";
 import { parseHTML } from "linkedom";
 import { COMPONENTS_DOC, REHYPE_PLUGINS } from "@/components/editor/markdown/streamdown-components";
+import { classesIn, unmappedClasses } from "@/components/viewer/email-classes";
 import inlineEmailHtml from "@/components/viewer/email-inliner";
 import {
   PAGE_WRAPPER_STYLE,
@@ -173,6 +174,12 @@ async function renderPageHtml(options: RenderPageOptions): Promise<RenderResult>
   const wrapper = document.createElement("div");
   wrapper.setAttribute("style", PAGE_WRAPPER_STYLE);
   wrapper.innerHTML = composed;
+  const unmapped = unmappedClasses(classesIn(wrapper));
+  if (unmapped.length > 0) {
+    warnings.push(
+      `Page uses classes with no inline email style: ${unmapped.join(", ")}. Add them as app source classes so Tailwind compiles them, or remove them from the template.`,
+    );
+  }
   const html = inlineEmailHtml(wrapper, title);
 
   return { html, warnings };

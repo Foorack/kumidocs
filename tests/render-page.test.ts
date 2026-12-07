@@ -70,13 +70,27 @@ describe("render page", () => {
     expect(result.html).toMatch(/const a = 1;[\s\S]*const b = 2;/u);
   });
 
-  it("warns when the page has no template", async () => {
+  it("warns when a page has no template", async () => {
     const dir = await createRepo(PAGE_TEMPLATE, "# Plain\n\nBody\n");
     const result = await renderPageHtml({ page: "docs/hello.md", repoPath: dir });
 
     expect(result.warnings).toHaveLength(1);
     expect(result.warnings[0]).toContain('no "page" frontmatter');
     expect(result.html).toContain(">Plain</h1>");
+  });
+
+  it("warns when a template class has no inline email style", async () => {
+    const config = `{
+      "pageTemplates": {
+        "letter": {
+          "template": "<div class=\\"bg-fuchsia-300\\">{{content}}</div>"
+        }
+      }
+    }`;
+    const dir = await createRepo(config, "---\npage: letter\n---\n# Hello\n");
+    const result = await renderPageHtml({ page: "docs/hello.md", repoPath: dir });
+
+    expect(result.warnings.some((warning) => warning.includes("bg-fuchsia-300"))).toBe(true);
   });
 
   it("fails when the named template is missing", async () => {

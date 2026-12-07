@@ -30,6 +30,7 @@
 	"type": "module",
 	"scripts": {
 		"build": "bun scripts/build.ts",
+		"email-styles": "bun scripts/email-styles.ts",
 		"postinstall": "bun scripts/postinstall.ts",
 		"prepublishOnly": "bun run build",
 		"dev": "bun --hot src/index.ts",
