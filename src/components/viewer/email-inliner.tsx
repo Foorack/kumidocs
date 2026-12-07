@@ -26,8 +26,7 @@ function stripAttributes(clone: HTMLElement): void {
   }
 }
 
-// Declaration order matters in an inline style, so the class styles are
-// collected per property with the last one winning.
+// The properties an inline style already sets, so a class can leave them alone.
 function declaredProperties(style: string): Set<string> {
   const names = new Set<string>();
   for (const part of style.split(";")) {
@@ -39,16 +38,20 @@ function declaredProperties(style: string): Set<string> {
   return names;
 }
 
+// A class's declarations are collected per property with the last one winning.
 function addClassStyles(el: HTMLElement, existingStyle: string): string {
   // An inline style is the author's last word, so a class never overrides it.
   const fromInlineStyle = declaredProperties(existingStyle);
   const collected = new Map<string, string>();
-  for (const cls of el.classList) {
-    const mapped = EMAIL_STYLES[cls];
+  for (const className of el.classList) {
+    if (!Object.hasOwn(EMAIL_STYLES, className)) {
+      continue;
+    }
+    const mapped = EMAIL_STYLES[className];
     if (mapped === undefined) {
       continue;
     }
-    for (const declaration of mapped.split(";")) {
+    for (const declaration of mapped.declarations.split(";")) {
       const colon = declaration.indexOf(":");
       if (colon <= 0) {
         continue;

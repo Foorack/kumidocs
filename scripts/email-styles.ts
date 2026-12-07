@@ -2,10 +2,17 @@
  * Generate the class-to-style map the email inliner uses.
  *
  * A mail client has no stylesheet, so every declaration has to travel on the
- * element itself. The map that does that used to be written by hand, which
- * meant every utility the markdown renderer emitted and nobody remembered to
- * add went out as plain text. This builds the map from the same Tailwind
- * stylesheet the app ships, so a class that exists in the app exists here.
+ * element itself. This builds the map from the same Tailwind stylesheet the app
+ * ships, so an exported page keeps the styling the app shows.
+ *
+ * What can be in the map: one class selector with declarations that resolve to
+ * plain values. What cannot, and is therefore absent:
+ *
+ * - variants (`hover:`, `dark:`, `before:`, `[&>p]:`), because they need a
+ *   selector around the element;
+ * - pseudo-elements and descendant selectors (`divide-y`, `space-y-*`), for
+ *   the same reason;
+ * - the base block (`*`, `html`), which has no class to attach to.
  *
  * Run `bun scripts/email-styles.ts` after adding or changing a class that can
  * appear in an exported page. `--check` writes nothing and fails when the
@@ -35,14 +42,19 @@ async function declaredSources(): Promise<string[]> {
 }
 
 /**
+ * Classes that never reach the source scanner.
+ *
  * Page templates live in the content repo, so Tailwind never sees the classes
  * their authors write. The old hand-written map promised these callout-box
- * utilities; keep them in the generated map so existing templates do not lose
- * their styling.
+ * utilities; keep them so existing templates do not lose their styling.
+ *
+ * The rest are the defaults rehype-harden puts on the placeholder it injects
+ * when it blocks an image or a link. That package is not a Tailwind source.
  */
-const TEMPLATE_CANDIDATES = [
+const SAFELIST_CANDIDATES = [
   "bg-amber-50",
   "bg-blue-50",
+  "bg-gray-200",
   "bg-green-50",
   "bg-purple-50",
   "bg-red-50",
@@ -57,13 +69,110 @@ const TEMPLATE_CANDIDATES = [
   "py-1",
   "text-amber-800",
   "text-blue-800",
+  "text-gray-500",
+  "text-gray-600",
   "text-green-800",
   "text-purple-800",
   "text-red-800",
+  "w-1/2",
+  "w-2/3",
 ];
 
-/** Scan the app for class-like tokens. Unknown ones cost nothing: Tailwind drops them. */
-async function collectCandidates(): Promise<string[]> {
+const BASE_CHAR = /[A-Za-z0-9_\-./[\]!:]/u;
+const BRACKET_CHAR = /[A-Za-z0-9_\-./[\]():#%,!]/u;
+
+/**
+ * Pull class-like tokens out of source text.
+ *
+ * A plain word scan stops at the first bracket character, so arbitrary values
+ * such as `max-h-[min(70vh,40rem)]` arrive as fragments and never compile.
+ * Once a `[` opens, keep reading until its matching `]`, allowing the
+ * characters that show up inside an arbitrary value: `(`, `)`, `,`, `#`, `%`
+ * and `!`.
+ */
+function scanTokens(text: string): string[] {
+  const tokens: string[] = [];
+  let i = 0;
+  while (i < text.length) {
+    if (!BASE_CHAR.test(text[i] ?? "")) {
+      i += 1;
+      continue;
+    }
+    let j = i;
+    let brackets = 0;
+    while (j < text.length) {
+      const char = text[j] ?? "";
+      if (char === "[") {
+        brackets += 1;
+        j += 1;
+        continue;
+      }
+      if (char === "]") {
+        brackets = Math.max(0, brackets - 1);
+        j += 1;
+        continue;
+      }
+      if (!(brackets > 0 ? BRACKET_CHAR : BASE_CHAR).test(char)) {
+        break;
+      }
+      j += 1;
+    }
+    if (j > i) {
+      tokens.push(text.slice(i, j));
+    }
+    i = j > i ? j : i + 1;
+  }
+  return tokens;
+}
+
+/** A colon outside brackets marks a variant, and a variant cannot be inlined. */
+function hasTopLevelColon(token: string): boolean {
+  let depth = 0;
+  for (const char of token) {
+    if (char === "[") {
+      depth += 1;
+    } else if (char === "]") {
+      depth = Math.max(0, depth - 1);
+    } else if (char === ":" && depth === 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The utility a variant wraps: `hover:bg-x` -> `bg-x`. */
+function utilityAfterVariants(token: string): string | undefined {
+  let depth = 0;
+  let lastColon = -1;
+  for (let i = 0; i < token.length; i += 1) {
+    const char = token[i];
+    if (char === "[") {
+      depth += 1;
+    } else if (char === "]") {
+      depth = Math.max(0, depth - 1);
+    } else if (char === ":" && depth === 0) {
+      lastColon = i;
+    }
+  }
+  if (lastColon === -1) {
+    return undefined;
+  }
+  const utility = token.slice(lastColon + 1);
+  return utility.length > 0 ? utility : undefined;
+}
+
+/**
+ * Scan the app for class-like tokens. Unknown ones cost nothing: Tailwind drops
+ * them. Only variants are filtered out here; a slash is either a fraction
+ * (`w-1/2`), an arbitrary value (`aspect-[16/9]`) or an opacity modifier
+ * (`bg-sidebar/80`), and all three can be inlined.
+ *
+ * A variant still names a utility. `translate-x-1` only appears in the source
+ * as `data-[side=right]:translate-x-1`, so keep the bare utility as a
+ * candidate as well: the variant cannot be inlined, but the utility can if a
+ * page uses it on its own.
+ */
+async function collectCandidates(variants: string[]): Promise<string[]> {
   const tokens = new Set<string>();
   const readTokens = async (file: string): Promise<void> => {
     // The output lives under `src`, so a naive scan reads it as input. That
@@ -75,9 +184,8 @@ async function collectCandidates(): Promise<string[]> {
     if (!/\.(?:ts|tsx|js|jsx|mjs)$/u.test(file)) {
       return;
     }
-    const text = await readFile(file, "utf8");
-    for (const match of text.matchAll(/[A-Za-z0-9_\-./[\]]+/gu)) {
-      tokens.add(match[0]);
+    for (const token of scanTokens(await readFile(file, "utf8"))) {
+      tokens.add(token);
     }
   };
   const walk = async (dir: string): Promise<void> => {
@@ -102,10 +210,19 @@ async function collectCandidates(): Promise<string[]> {
       await readTokens(path.resolve(STYLES_DIR, declared));
     }
   }
-  // Variants carry a colon, and a colon cannot be inlined: `hover:x` and
-  // `[&>p]:inline` only mean something to a stylesheet. Opacity modifiers
-  // (`bg-sidebar/80`) need color-mix, which mail clients do not implement.
-  return [...tokens].filter((token) => !token.includes(":") && !token.includes("/")).toSorted();
+  const kept: string[] = [];
+  for (const token of [...tokens].toSorted()) {
+    if (hasTopLevelColon(token)) {
+      variants.push(token);
+      const utility = utilityAfterVariants(token);
+      if (utility !== undefined) {
+        kept.push(utility);
+      }
+    } else {
+      kept.push(token);
+    }
+  }
+  return [...new Set(kept)];
 }
 
 /** Resolve a bare package import to a file on disk without trusting `exports`. */
@@ -168,52 +285,90 @@ interface Node {
   children: Node[];
 }
 
-/** Parse CSS into rules, keeping nesting so `@layer` and `@media` can be told apart. */
-function parseNodes(src: string): Node[] {
-  const nodes: Node[] = [];
-  let prelude = "";
+interface Block {
+  decls: string;
+  nodes: Node[];
+}
+
+/**
+ * Parse a block body into its own declarations and any nested blocks.
+ *
+ * A utility can carry both. `bg-sidebar/80` declares its fallback colour and
+ * then nests an `@supports` block with the color-mix version, so a parser that
+ * treats the rule as either declarations or children loses the class.
+ */
+function parseBlock(src: string): Block {
+  const block: Block = { decls: "", nodes: [] };
+  let buffer = "";
+  let parens = 0;
   let i = 0;
-  while (i < src.length) {
-    const ch = src[i];
-    if (ch === "{") {
-      let depth = 1;
-      let j = i + 1;
-      let body = "";
-      while (j < src.length) {
-        const inner = src[j];
-        if (inner === "{") {
-          depth += 1;
-        } else if (inner === "}") {
-          depth -= 1;
-          if (depth === 0) {
-            break;
-          }
-        }
-        body += inner;
-        j += 1;
-      }
-      const head = prelude.trim();
-      prelude = "";
-      const nested = body.includes("{");
-      const node: Node = {
-        kind: head.startsWith("@") ? "at" : "rule",
-        children: nested ? parseNodes(body) : [],
-        decls: nested ? "" : body,
-        prelude: head,
-      };
-      nodes.push(node);
-      i = j + 1;
-      continue;
+  const flush = (): void => {
+    const text = buffer.trim();
+    buffer = "";
+    // `@layer a, b;` is a statement, not a declaration.
+    if (text.length > 0 && !text.startsWith("@")) {
+      block.decls += `${text};`;
     }
-    if (ch === "}" || ch === ";") {
-      prelude = "";
+  };
+  while (i < src.length) {
+    const char = src[i] ?? "";
+    if (char === "(") {
+      parens += 1;
+      buffer += char;
       i += 1;
       continue;
     }
-    prelude += ch;
+    if (char === ")") {
+      parens = Math.max(0, parens - 1);
+      buffer += char;
+      i += 1;
+      continue;
+    }
+    if (parens > 0) {
+      buffer += char;
+      i += 1;
+      continue;
+    }
+    if (char === ";") {
+      flush();
+      i += 1;
+      continue;
+    }
+    if (char === "{") {
+      const prelude = buffer.trim();
+      buffer = "";
+      let depth = 1;
+      let j = i + 1;
+      while (j < src.length && depth > 0) {
+        if (src[j] === "{") {
+          depth += 1;
+        } else if (src[j] === "}") {
+          depth -= 1;
+        }
+        j += 1;
+      }
+      if (depth !== 0) {
+        throw new Error("Cannot parse the compiled stylesheet: missing closing brace");
+      }
+      const inner = parseBlock(src.slice(i + 1, j - 1));
+      block.nodes.push({
+        kind: prelude.startsWith("@") ? "at" : "rule",
+        prelude,
+        decls: inner.decls,
+        children: inner.nodes,
+      });
+      i = j;
+      continue;
+    }
+    buffer += char;
     i += 1;
   }
-  return nodes;
+  flush();
+  return block;
+}
+
+function parseNodes(src: string): Node[] {
+  return parseBlock(src).nodes;
 }
 
 /** A selector that applies in the light theme, which is the one an email uses. */
@@ -289,7 +444,9 @@ function pushDeclaration(into: Array<[string, string]>, text: string): void {
 /** Substitute var() references until none are left, or give up. */
 function substituteVariables(value: string, vars: Map<string, string>): string | undefined {
   let current = value;
-  for (let pass = 0; pass < 10; pass += 1) {
+  // A long shadow value nests several variables, and only one is replaced per
+  // pass, so give the loop room.
+  for (let pass = 0; pass < 25; pass += 1) {
     const match = /var\(\s*(--[\w-]+)\s*(?:,\s*([^)]*))?\)/u.exec(current);
     if (match === null) {
       return current.includes("var(") ? undefined : current;
@@ -309,44 +466,68 @@ function substituteVariables(value: string, vars: Map<string, string>): string |
   return undefined;
 }
 
-/** Evaluate calc() over numbers with a single unit, which is all Tailwind emits. */
+interface CalcAtom {
+  n: number;
+  unit: string;
+}
+
+/** Convert an absolute length to px. `em` stays out: it depends on the parent. */
+function toPx(atom: CalcAtom): number | undefined {
+  if (atom.unit === "px") {
+    return atom.n;
+  }
+  if (atom.unit === "rem") {
+    return atom.n * 16;
+  }
+  return undefined;
+}
+
+/**
+ * Evaluate calc() to one number and unit.
+ *
+ * Tailwind mixes rem and px in the radius scale, so a sum with two units is
+ * converted to px at 16px per rem instead of being rejected. `rounded-full`
+ * compiles to `calc(infinity * 1px)`, which becomes the usual 9999px.
+ */
 function evaluateCalc(value: string): string | undefined {
   const inner = value.startsWith("calc(") && value.endsWith(")") ? value.slice(5, -1) : undefined;
   if (inner === undefined) {
     return value.includes("(") ? undefined : value;
   }
-  const tokens = inner.match(/-?\d*\.?\d+(?:[a-z%]+)?|[*/+()-]/gu);
+  const tokens = inner.match(/-?(?:\d*\.?\d+|infinity)(?:[a-z%]+)?|[*/+()-]/giu);
   if (tokens === null) {
     return undefined;
   }
   let pos = 0;
   const peek = (): string | undefined => tokens[pos];
-  const parseAtom = (): { n: number; unit: string } | undefined => {
+  const parseAtom = (): CalcAtom | undefined => {
     const token = peek();
     if (token === undefined) {
       return undefined;
     }
     if (token === "(") {
       pos += 1;
-      const inner2 = parseSum();
+      const nested = parseSum();
       if (peek() === ")") {
         pos += 1;
       }
-      return inner2;
+      return nested;
     }
     if (token === "-") {
       pos += 1;
       const atom = parseAtom();
       return atom === undefined ? undefined : { n: -atom.n, unit: atom.unit };
     }
-    const number = /^(-?\d*\.?\d+)([a-z%]*)$/u.exec(token);
+    const number = /^(-?(?:\d*\.?\d+|infinity))([a-z%]*)$/iu.exec(token);
     if (number === null) {
       return undefined;
     }
     pos += 1;
-    return { n: Number(number[1]), unit: number[2] ?? "" };
+    const text = (number[1] ?? "").toLowerCase();
+    const n = text === "infinity" ? Infinity : text === "-infinity" ? -Infinity : Number(number[1]);
+    return { n, unit: number[2] ?? "" };
   };
-  const parseProduct = (): { n: number; unit: string } | undefined => {
+  const parseProduct = (): CalcAtom | undefined => {
     let left = parseAtom();
     while (left !== undefined && (peek() === "*" || peek() === "/")) {
       const op = peek();
@@ -366,14 +547,31 @@ function evaluateCalc(value: string): string | undefined {
     }
     return left;
   };
-  const parseSum = (): { n: number; unit: string } | undefined => {
+  const parseSum = (): CalcAtom | undefined => {
     let left = parseProduct();
     while (left !== undefined && (peek() === "+" || peek() === "-")) {
       const op = peek();
       pos += 1;
       const right = parseProduct();
-      if (right === undefined || right.unit !== left.unit) {
+      if (right === undefined) {
         return undefined;
+      }
+      if (right.unit !== left.unit) {
+        // A unitless zero takes the other side's unit.
+        if (left.unit === "" && left.n === 0) {
+          left = { n: op === "+" ? right.n : -right.n, unit: right.unit };
+          continue;
+        }
+        if (right.unit === "" && right.n === 0) {
+          continue;
+        }
+        const leftPx = toPx(left);
+        const rightPx = toPx(right);
+        if (leftPx === undefined || rightPx === undefined) {
+          return undefined;
+        }
+        left = { n: op === "+" ? leftPx + rightPx : leftPx - rightPx, unit: "px" };
+        continue;
       }
       left = { n: op === "+" ? left.n + right.n : left.n - right.n, unit: left.unit };
     }
@@ -383,25 +581,103 @@ function evaluateCalc(value: string): string | undefined {
   if (result === undefined || pos !== tokens.length) {
     return undefined;
   }
+  if (Number.isNaN(result.n)) {
+    return undefined;
+  }
+  const unit = result.unit;
+  if (!Number.isFinite(result.n)) {
+    return `${result.n > 0 ? "9999" : "-9999"}${unit.length > 0 ? unit : "px"}`;
+  }
   const rounded = Number(result.n.toFixed(5));
-  return `${String(rounded)}${result.unit}`;
+  return `${String(rounded)}${unit}`;
 }
 
-/** oklch to sRGB hex. Mail clients do not parse oklch. */
-function oklchToHex(args: string): string | undefined {
+const unreducedCalcs: string[] = [];
+
+/** Replace every calc() in a value. One that does not reduce drops the declaration. */
+function replaceCalcs(value: string, context: string): string | undefined {
+  let out = "";
+  let i = 0;
+  while (i < value.length) {
+    const start = value.indexOf("calc(", i);
+    if (start === -1) {
+      return out + value.slice(i);
+    }
+    out += value.slice(i, start);
+    let depth = 1;
+    let j = start + 5;
+    while (j < value.length && depth > 0) {
+      if (value[j] === "(") {
+        depth += 1;
+      } else if (value[j] === ")") {
+        depth -= 1;
+      }
+      j += 1;
+    }
+    if (depth !== 0) {
+      unreducedCalcs.push(`${context}: ${value.slice(start)}`);
+      return undefined;
+    }
+    const expression = value.slice(start, j);
+    const reduced = evaluateCalc(expression);
+    if (reduced === undefined) {
+      unreducedCalcs.push(`${context}: ${expression}`);
+      return undefined;
+    }
+    out += reduced;
+    i = j;
+  }
+  return out;
+}
+
+interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+  alpha: number;
+}
+
+function clamp01(value: number): number {
+  return Math.min(1, Math.max(0, value));
+}
+
+function parseAlpha(text: string | undefined): number {
+  if (text === undefined) {
+    return 1;
+  }
+  const value = text.trim();
+  if (value === "none") {
+    return 0;
+  }
+  if (value.endsWith("%")) {
+    const percent = Number(value.slice(0, -1));
+    return Number.isFinite(percent) ? percent / 100 : Number.NaN;
+  }
+  return Number(value);
+}
+
+function parseNone(text: string | undefined): number {
+  if (text === undefined || text.toLowerCase() === "none") {
+    return 0;
+  }
+  return text.endsWith("%") ? Number(text.slice(0, -1)) / 100 : Number(text);
+}
+
+/** oklch to sRGB. Mail clients do not parse oklch. */
+function oklchToRgb(args: string): Rgb | undefined {
   const parts = args.trim().split(/\s+/u);
   if (parts.length < 3) {
     return undefined;
   }
-  const lightness = parts[0]?.endsWith("%") === true ? Number(parts[0].slice(0, -1)) / 100 : Number(parts[0]);
-  const chroma = Number(parts[1]);
-  const hueText = parts[2] ?? "";
-  const hue = Number(hueText.endsWith("deg") ? hueText.slice(0, -3) : hueText);
-  const alphaText = parts[3]?.startsWith("/") === true ? parts[4] : undefined;
-  if (!Number.isFinite(lightness) || !Number.isFinite(chroma) || !Number.isFinite(hue)) {
+  const lightness = parseNone(parts[0]);
+  const chroma = parseNone(parts[1]);
+  const hueText = (parts[2] ?? "").toLowerCase().replace(/deg$/u, "");
+  const hue = hueText === "none" ? 0 : Number(hueText);
+  const slash = parts.indexOf("/");
+  const alpha = parseAlpha(slash === -1 ? undefined : parts[slash + 1]);
+  if (![lightness, chroma, hue, alpha].every(Number.isFinite)) {
     return undefined;
   }
-  const alpha = alphaText === undefined ? 1 : Number(alphaText);
   const radians = (hue * Math.PI) / 180;
   const a = chroma * Math.cos(radians);
   const b = chroma * Math.sin(radians);
@@ -416,31 +692,158 @@ function oklchToHex(args: string): string | undefined {
     -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
   ];
   const channels = linear.map((channel) => {
-    const clamped = Math.min(1, Math.max(0, channel));
+    const clamped = clamp01(channel);
     const encoded = clamped <= 0.0031308 ? 12.92 * clamped : 1.055 * clamped ** (1 / 2.4) - 0.055;
-    return Math.round(Math.min(1, Math.max(0, encoded)) * 255);
+    return Math.round(clamp01(encoded) * 255);
   });
   const [r, g, bl] = channels;
   if (r === undefined || g === undefined || bl === undefined) {
     return undefined;
   }
-  const hex = `#${[r, g, bl].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
-  if (alpha >= 1) {
+  return { r, g, b: bl, alpha: clamp01(alpha) };
+}
+
+function formatRgb(rgb: Rgb): string {
+  const hex = `#${[rgb.r, rgb.g, rgb.b].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
+  if (rgb.alpha >= 1) {
     return hex;
   }
-  return `rgba(${String(r)}, ${String(g)}, ${String(bl)}, ${String(alpha)})`;
+  return `rgba(${String(rgb.r)}, ${String(rgb.g)}, ${String(rgb.b)}, ${String(Number(rgb.alpha.toFixed(4)))})`;
+}
+
+/** Split on commas that are not inside a function call. */
+function splitTopLevel(value: string, separator: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = "";
+  for (const char of value) {
+    if (char === "(") {
+      depth += 1;
+    } else if (char === ")") {
+      depth = Math.max(0, depth - 1);
+    }
+    if (char === separator && depth === 0) {
+      parts.push(current);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  parts.push(current);
+  return parts;
+}
+
+function colorToRgb(value: string): Rgb | undefined {
+  const text = value.trim();
+  const oklch = /^oklch\(([^()]*)\)$/u.exec(text);
+  if (oklch !== null) {
+    return oklchToRgb(oklch[1] ?? "");
+  }
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/iu.exec(text);
+  if (hex !== null) {
+    const digits = hex[1] ?? "";
+    const full = digits.length === 3 ? [...digits].map((digit) => digit + digit).join("") : digits;
+    return {
+      r: Number.parseInt(full.slice(0, 2), 16),
+      g: Number.parseInt(full.slice(2, 4), 16),
+      b: Number.parseInt(full.slice(4, 6), 16),
+      alpha: 1,
+    };
+  }
+  const rgb = /^rgba?\(([^()]*)\)$/u.exec(text);
+  if (rgb !== null) {
+    const channels = splitTopLevel(rgb[1] ?? "", "/").map((part) => part.trim());
+    const numbers = (channels[0] ?? "").split(/[\s,]+/u).filter((part) => part.length > 0);
+    const [rText, gText, bText] = numbers;
+    if (rText === undefined || gText === undefined || bText === undefined) {
+      return undefined;
+    }
+    const channel = (text2: string): number => (text2.endsWith("%") ? Number(text2.slice(0, -1)) * 2.55 : Number(text2));
+    const r = channel(rText);
+    const g = channel(gText);
+    const b = channel(bText);
+    const alpha = parseAlpha(channels[1]);
+    if (![r, g, b, alpha].every(Number.isFinite)) {
+      return undefined;
+    }
+    return { r: Math.round(clamp01(r / 255) * 255), g: Math.round(clamp01(g / 255) * 255), b: Math.round(clamp01(b / 255) * 255), alpha: clamp01(alpha) };
+  }
+  return undefined;
+}
+
+/** `color-mix(in oklab, <color> 80%, transparent)` is the colour at 80% alpha. */
+function parseColorMix(args: string): string | undefined {
+  const parts = splitTopLevel(args, ",").map((part) => part.trim());
+  const [space, colorPart, other] = parts;
+  if (space === undefined || colorPart === undefined || other === undefined) {
+    return undefined;
+  }
+  if (!/^in\s+[a-z-]+$/iu.test(space) || other.toLowerCase() !== "transparent") {
+    return undefined;
+  }
+  const match = /^(.+?)\s+(\d*\.?\d+)%$/u.exec(colorPart);
+  if (match === null) {
+    return undefined;
+  }
+  const rgb = colorToRgb(match[1] ?? "");
+  const percent = Number(match[2]);
+  if (rgb === undefined || !Number.isFinite(percent)) {
+    return undefined;
+  }
+  const alpha = clamp01(rgb.alpha * (percent / 100));
+  return `rgba(${String(rgb.r)}, ${String(rgb.g)}, ${String(rgb.b)}, ${String(Number(alpha.toFixed(4)))})`;
+}
+
+/** Replace every call of `name(...)` in a value. */
+function replaceCall(
+  value: string,
+  name: string,
+  replacer: (args: string) => string | undefined,
+): string | undefined {
+  let out = "";
+  let i = 0;
+  while (i < value.length) {
+    const start = value.indexOf(`${name}(`, i);
+    if (start === -1) {
+      return out + value.slice(i);
+    }
+    out += value.slice(i, start);
+    let depth = 1;
+    let j = start + name.length + 1;
+    while (j < value.length && depth > 0) {
+      if (value[j] === "(") {
+        depth += 1;
+      } else if (value[j] === ")") {
+        depth -= 1;
+      }
+      j += 1;
+    }
+    if (depth !== 0) {
+      return undefined;
+    }
+    const replacement = replacer(value.slice(start + name.length + 1, j - 1));
+    if (replacement === undefined) {
+      return undefined;
+    }
+    out += replacement;
+    i = j;
+  }
+  return out;
 }
 
 function convertColors(value: string): string | undefined {
-  const match = /oklch\(([^()]*)\)/u.exec(value);
-  if (match === null) {
-    return /(?:color-mix|oklab|lab|hwb|lch)\(/u.test(value) ? undefined : value;
-  }
-  const hex = oklchToHex(match[1] ?? "");
-  if (hex === undefined) {
+  const mixed = replaceCall(value, "color-mix", parseColorMix);
+  if (mixed === undefined) {
     return undefined;
   }
-  return value.replace(match[0], hex);
+  const converted = replaceCall(mixed, "oklch", (args) => {
+    const rgb = oklchToRgb(args);
+    return rgb === undefined ? undefined : formatRgb(rgb);
+  });
+  if (converted === undefined) {
+    return undefined;
+  }
+  return /(?:color-mix|oklab|lab|hwb|lch)\(/u.test(converted) ? undefined : converted;
 }
 
 /**
@@ -474,7 +877,50 @@ function expandLogicalProperty(name: string, value: string): Array<[string, stri
   return [];
 }
 
-function resolveDeclarations(decls: string, vars: Map<string, string>): string[] {
+/** Overlay a rule's own custom properties on the global table. */
+function overlayCustomProperties(decls: string, vars: Map<string, string>): Map<string, string> {
+  const local = new Map(vars);
+  for (const [name, value] of parseDeclarations(decls)) {
+    if (name.startsWith("--")) {
+      local.set(name, value);
+    }
+  }
+  return local;
+}
+
+/** Collapse whitespace runs outside quoted strings; var() fallbacks leave gaps. */
+function collapseWhitespace(value: string): string {
+  let out = "";
+  let quote: string | undefined;
+  for (const char of value) {
+    if (quote !== undefined) {
+      out += char;
+      if (char === quote) {
+        quote = undefined;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      out += char;
+      continue;
+    }
+    if (/\s/u.test(char)) {
+      if (!out.endsWith(" ")) {
+        out += " ";
+      }
+      continue;
+    }
+    out += char;
+  }
+  return out.trim();
+}
+
+function resolveDeclarations(
+  decls: string,
+  vars: Map<string, string>,
+  context: string,
+): string[] {
   const out: string[] = [];
   for (const [name, rawValue] of parseDeclarations(decls)) {
     if (name.startsWith("--")) {
@@ -484,14 +930,8 @@ function resolveDeclarations(decls: string, vars: Map<string, string>): string[]
     if (substituted === undefined) {
       continue;
     }
-    const calcMatch = /calc\([^()]*\)/u.exec(substituted);
-    const evaluated =
-      calcMatch === null ? substituted : substituted.replace(calcMatch[0], evaluateCalc(calcMatch[0]) ?? "");
-    if (
-      evaluated.trim().length === 0 ||
-      evaluated.includes("calc(") ||
-      evaluated.includes("var(")
-    ) {
+    const evaluated = replaceCalcs(collapseWhitespace(substituted), `${context} ${name}`);
+    if (evaluated === undefined || evaluated.trim().length === 0 || evaluated.includes("var(")) {
       continue;
     }
     const colored = convertColors(evaluated);
@@ -505,40 +945,77 @@ function resolveDeclarations(decls: string, vars: Map<string, string>): string[]
   return out;
 }
 
+interface CollectedStyle {
+  declarations: string;
+  rank: number;
+}
+
 /** Utilities live in `@layer utilities` as one flat class selector each. */
-function collectClasses(nodes: Node[], into: Map<string, string>, vars: Map<string, string>): void {
+function collectClasses(
+  nodes: Node[],
+  into: Map<string, CollectedStyle>,
+  vars: Map<string, string>,
+  nextRank: () => number,
+): void {
   for (const node of nodes) {
     if (node.kind === "at") {
       // A media query would inline the mobile layout into the email.
       if (/^@media|^@supports|^@container/u.test(node.prelude)) {
         continue;
       }
-      collectClasses(node.children, into, vars);
+      collectClasses(node.children, into, vars, nextRank);
       continue;
     }
     const selector = node.prelude.trim();
     const single = /^\.((?:[^\s,.:#[>+~]|\\.)+)$/u.exec(selector);
-    if (single === null || node.decls.trim().length === 0) {
+    if (single === null) {
       continue;
     }
-    const className = (single[1] ?? "").replaceAll("\\.", ".").replaceAll("\\/", "/");
-    const declarations = resolveDeclarations(node.decls, vars);
-    if (declarations.length > 0) {
-      into.set(className, declarations.join(";"));
+    // Tailwind escapes every character that is special in a selector. Undo all
+    // of them: a key of `h-\[46px\]` can never match `classList`.
+    const className = (single[1] ?? "").replace(/\\(.)/gu, "$1");
+    const rank = nextRank();
+    const localVars = overlayCustomProperties(node.decls, vars);
+    const merged = new Map<string, string>();
+    const add = (declarations: string[]): void => {
+      for (const declaration of declarations) {
+        const colon = declaration.indexOf(":");
+        if (colon > 0) {
+          merged.set(declaration.slice(0, colon), declaration);
+        }
+      }
+    };
+    add(resolveDeclarations(node.decls, localVars, `.${className}`));
+    // The nested @supports block holds the color-mix value for an opacity
+    // modifier. A mail client has no @supports, so take that value when it
+    // resolves instead of the base colour.
+    for (const child of node.children) {
+      if (child.kind === "at" && /^@supports/u.test(child.prelude)) {
+        add(resolveDeclarations(child.decls, localVars, `.${className}`));
+      }
+    }
+    if (merged.size > 0) {
+      into.set(className, { declarations: [...merged.values()].join(";"), rank });
     }
   }
 }
 
-function renderModule(styles: Map<string, string>): string {
+function renderModule(styles: Map<string, CollectedStyle>): string {
   const entries = [...styles.entries()]
     .toSorted(([a], [b]) => (a < b ? -1 : 1))
-    .map(([name, value]) => `\t${JSON.stringify(name)}: ${JSON.stringify(value)},`)
+    .map(
+      ([name, style]) =>
+        `\t${JSON.stringify(name)}: { declarations: ${JSON.stringify(style.declarations)}, rank: ${String(style.rank)} },`,
+    )
     .join("\n");
   return `// Generated by scripts/email-styles.ts. Do not edit by hand.
-// Every class the app can put in an exported page, with its declarations
-// resolved to values a mail client understands.
+// Declarations for the single-class utilities an exported page can use,
+// resolved to values a mail client understands. Variants (hover:, dark:,
+// before:), pseudo-elements, descendant selectors and the base block are not
+// here: none of them can be written as one inline style on the element that
+// carries the class.
 
-const EMAIL_STYLES: Record<string, string> = {
+const EMAIL_STYLES: Record<string, { declarations: string; rank: number }> = {
 ${entries}
 };
 
@@ -560,13 +1037,25 @@ async function formatModule(source: string): Promise<string> {
   return result.code;
 }
 
-const candidates = [...(await collectCandidates()), ...TEMPLATE_CANDIDATES];
+/** Variant tokens found in the sources. They cannot be inlined; kept for diagnostics. */
+const variants: string[] = [];
+const candidates = [...(await collectCandidates(variants)), ...SAFELIST_CANDIDATES];
 const css = await compileStylesheet(candidates);
 const nodes = parseNodes(css);
 const vars = new Map<string, string>();
 collectVariables(nodes, vars);
-const styles = new Map<string, string>();
-collectClasses(nodes, styles, vars);
+const styles = new Map<string, CollectedStyle>();
+let rank = 0;
+collectClasses(nodes, styles, vars, () => {
+  const current = rank;
+  rank += 1;
+  return current;
+});
+
+for (const message of unreducedCalcs) {
+  console.error(`email-styles: dropped a declaration with an irreducible calc (${message})`);
+}
+
 const module = await formatModule(renderModule(styles));
 
 if (CHECK) {
