@@ -1,3 +1,5 @@
+import EMAIL_STYLES from "./email-styles.generated";
+
 // Convert SVG emojis to text. Outlook does not render "data:image/svg+xml",
 // and a standalone export cannot reach the /api/emoji route.
 function inlineEmojis(clone: HTMLElement): void {
@@ -24,27 +26,45 @@ function stripAttributes(clone: HTMLElement): void {
   }
 }
 
-const CLASS_STYLES: Record<string, string> = {
-  "bg-amber-50": "background-color:#fffbeb",
-  "bg-blue-50": "background-color:#eff6ff",
-  "bg-green-50": "background-color:#f0fdf4",
-  "bg-purple-50": "background-color:#faf5ff",
-  "bg-red-50": "background-color:#fef2f2",
-  "border-amber-500": "border-color:#f59e0b",
-  "border-blue-500": "border-color:#3b82f6",
-  "border-green-500": "border-color:#22c55e",
-  "border-purple-500": "border-color:#a855f7",
-  "border-red-500": "border-color:#ef4444",
-  "font-bold": "font-weight:700",
-  "list-disc": "list-style-type:disc",
-  "list-inside": "list-style-position:inside",
-  "py-1": "padding-top:4px;padding-bottom:4px",
-  "text-amber-800": "color:#92400e",
-  "text-blue-800": "color:#1e40af",
-  "text-green-800": "color:#166534",
-  "text-purple-800": "color:#6b21a8",
-  "text-red-800": "color:#991b1b",
-};
+// Declaration order matters in an inline style, so the class styles are
+// collected per property with the last one winning.
+function declaredProperties(style: string): Set<string> {
+  const names = new Set<string>();
+  for (const part of style.split(";")) {
+    const colon = part.indexOf(":");
+    if (colon > 0) {
+      names.add(part.slice(0, colon).trim().toLowerCase());
+    }
+  }
+  return names;
+}
+
+function addClassStyles(el: HTMLElement, existingStyle: string): string {
+  // An inline style is the author's last word, so a class never overrides it.
+  const fromInlineStyle = declaredProperties(existingStyle);
+  const collected = new Map<string, string>();
+  for (const cls of el.classList) {
+    const mapped = EMAIL_STYLES[cls];
+    if (mapped === undefined) {
+      continue;
+    }
+    for (const declaration of mapped.split(";")) {
+      const colon = declaration.indexOf(":");
+      if (colon <= 0) {
+        continue;
+      }
+      const property = declaration.slice(0, colon).trim().toLowerCase();
+      if (fromInlineStyle.has(property)) {
+        continue;
+      }
+      collected.set(property, declaration.trim());
+    }
+  }
+  if (collected.size === 0) {
+    return "";
+  }
+  return ` ${[...collected.values()].join("; ")};`;
+}
 
 const TAG_MARGINS: Record<string, string> = {
   h1: " margin: 0 0 8px;",
@@ -55,21 +75,6 @@ const TAG_MARGINS: Record<string, string> = {
   h6: " margin: 0 0 8px;",
   p: " margin: 0 0 1em;",
 };
-
-function addClassStyles(el: HTMLElement, existingStyle: string): string {
-  let inline = "";
-  for (const cls of el.classList) {
-    const mapped = CLASS_STYLES[cls];
-    if (mapped === undefined) {
-      continue;
-    }
-    const property = mapped.split(":")[0];
-    if (property !== undefined && !existingStyle.includes(property)) {
-      inline += ` ${mapped};`;
-    }
-  }
-  return inline;
-}
 
 function withBoxModelDefaults(inline: string, existingStyle: string): string {
   let result = inline.trim();
