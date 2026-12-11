@@ -144,10 +144,7 @@ const CategoryTabsInner = (allProps: CategoryTabsProps): JSX.Element => {
     <div className="flex gap-0.5 px-2 pb-1.5">
       {emojiData.categories.map((cat): JSX.Element => {
         const cfg = CATEGORY_CONFIG[cat.id];
-        let catLabel = cat.id;
-        if (cfg && cfg.label) {
-          catLabel = cfg.label;
-        }
+        const catLabel = cfg?.label ?? cat.id;
         let tabClass = "hover:bg-accent/50 opacity-60 hover:opacity-100";
         if (activeCategory === cat.id) {
           tabClass = "bg-accent";
