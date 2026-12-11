@@ -78,6 +78,7 @@ README.md              → home page
 .kumidocs.json         → config + permissions (never served, never shown in UI)
 images/                → uploaded images (SHA256.ext naming)
 **/*.md                → doc pages / slide decks
+**/*.eml               → email messages (read-only)
 **/*.{ts,js,...}       → code files
 ```
 

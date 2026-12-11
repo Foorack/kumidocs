@@ -1,0 +1,452 @@
+/**
+ * Reads an .eml file: just enough MIME to show a message the way a mail client
+ * does. The raw message lives in git, so the parser never touches the network;
+ * decoding is local and keeps the original text where it can.
+ */
+
+interface EmailAttachment {
+  contentType: string;
+  data: Uint8Array;
+  filename: string;
+  size: number;
+}
+
+interface InlineImage {
+  contentType: string;
+  data: Uint8Array;
+}
+
+interface ParsedEmail {
+  attachments: EmailAttachment[];
+  cc: string[];
+  date: string;
+  from: string;
+  html: string | undefined;
+  inlineImages: Map<string, InlineImage>;
+  subject: string;
+  text: string | undefined;
+  to: string[];
+}
+
+interface MimePart {
+  children: MimePart[] | undefined;
+  contentId: string | undefined;
+  contentType: string;
+  disposition: string;
+  dispositionParams: Record<string, string>;
+  encoding: string;
+  headers: Record<string, string>;
+  params: Record<string, string>;
+  raw: string;
+}
+
+const UTF8 = new TextEncoder();
+
+/** RFC 2047 encoded word, e.g. =?UTF-8?B?SGVsbG8=?= */
+const ENCODED_WORD = /[=]\?(?<charset>[^?\s]+)\?(?<encoding>[BbQq])\?(?<text>[^?\s]*)\?=/gu;
+
+/** Split a header block into unfolded, lowercased header values. */
+function parseHeaders(block: string): Record<string, string> {
+  const headers: Record<string, string> = {};
+  let lastKey: string | undefined;
+  for (const line of block.split("\n")) {
+    if (line === "") {
+      continue;
+    }
+    // A folded continuation starts with whitespace and belongs to the header above it.
+    if ((line.startsWith(" ") || line.startsWith("\t")) && lastKey !== undefined) {
+      headers[lastKey] = `${headers[lastKey] ?? ""} ${line.trim()}`.trim();
+      continue;
+    }
+    const colon = line.indexOf(":");
+    if (colon <= 0) {
+      continue;
+    }
+    const key = line.slice(0, colon).trim().toLowerCase();
+    headers[key] = line.slice(colon + 1).trim();
+    lastKey = key;
+  }
+  return headers;
+}
+
+/** Split on semicolons that are not inside a quoted string. */
+function splitOutsideQuotes(value: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (const character of value) {
+    if (character === '"') {
+      quoted = !quoted;
+    }
+    if (character === ";" && !quoted) {
+      parts.push(current);
+      current = "";
+      continue;
+    }
+    current += character;
+  }
+  parts.push(current);
+  return parts;
+}
+
+/** Parameters of a structured header, e.g. `text/html; charset="utf-8"`. */
+function parseParams(value: string): Record<string, string> {
+  const params: Record<string, string> = {};
+  for (const part of splitOutsideQuotes(value).slice(1)) {
+    const equals = part.indexOf("=");
+    if (equals === -1) {
+      continue;
+    }
+    const key = part.slice(0, equals).trim().toLowerCase();
+    let entry = part.slice(equals + 1).trim();
+    if (entry.startsWith('"') && entry.endsWith('"') && entry.length >= 2) {
+      entry = entry.slice(1, -1);
+    }
+    params[key] = entry;
+  }
+  return params;
+}
+
+/** RFC 2231 extended parameter, e.g. `utf-8''r%C3%A9sum%C3%A9.pdf`. */
+function decodeExtendedValue(value: string): string {
+  const match = /^(?<charset>[^']*)'[^']*'(?<value>.*)$/u.exec(value);
+  if (match?.groups === undefined) {
+    return value;
+  }
+  try {
+    return decodeURIComponent(match.groups.value ?? "");
+  } catch {
+    return match.groups.value ?? value;
+  }
+}
+
+function splitHeadBody(raw: string): [string, string] {
+  const text = raw.replaceAll("\r\n", "\n").replaceAll("\r", "\n");
+  const blank = text.indexOf("\n\n");
+  return blank === -1 ? [text, ""] : [text.slice(0, blank), text.slice(blank + 2)];
+}
+
+/** The parts of a multipart body, without the preamble and the epilogue. */
+function splitMultipart(body: string, boundary: string): string[] {
+  const marker = `--${boundary}`;
+  const parts: string[] = [];
+  let current: string[] | undefined;
+  for (const line of body.split("\n")) {
+    const trimmed = line.trimEnd();
+    if (trimmed === marker || trimmed === `${marker}--`) {
+      if (current !== undefined) {
+        parts.push(current.join("\n"));
+      }
+      if (trimmed === `${marker}--`) {
+        return parts;
+      }
+      current = [];
+      continue;
+    }
+    if (current !== undefined) {
+      current.push(line);
+    }
+  }
+  // An unterminated boundary is malformed mail, not an empty message.
+  if (current !== undefined) {
+    parts.push(current.join("\n"));
+  }
+  return parts;
+}
+
+function parsePart(text: string): MimePart {
+  const [head, body] = splitHeadBody(text);
+  const headers = parseHeaders(head);
+
+  const contentTypeValue = headers["content-type"] ?? "text/plain";
+  const params = parseParams(contentTypeValue);
+  const contentType = (contentTypeValue.split(";")[0] ?? "").trim().toLowerCase() || "text/plain";
+
+  const dispositionValue = headers["content-disposition"] ?? "";
+  const dispositionParams = parseParams(dispositionValue);
+  const disposition = (dispositionValue.split(";")[0] ?? "").trim().toLowerCase();
+
+  const boundary = params.boundary;
+  const children =
+    contentType.startsWith("multipart/") && boundary !== undefined && boundary !== ""
+      ? splitMultipart(body, boundary).map((part) => parsePart(part))
+      : undefined;
+
+  const contentId = (headers["content-id"] ?? "").trim().replace(/^</u, "").replace(/>$/u, "");
+
+  return {
+    children,
+    contentId: contentId === "" ? undefined : contentId,
+    contentType,
+    disposition,
+    dispositionParams,
+    encoding: (headers["content-transfer-encoding"] ?? "").trim().toLowerCase(),
+    headers,
+    params,
+    raw: body,
+  };
+}
+
+function base64ToBytes(input: string): Uint8Array {
+  const clean = input.replaceAll(/[^A-Za-z0-9+/=]/gu, "");
+  const padding = (4 - (clean.length % 4)) % 4;
+  let binary: string;
+  try {
+    binary = atob(clean + "=".repeat(padding));
+  } catch {
+    return new Uint8Array();
+  }
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.codePointAt(index) ?? 0;
+  }
+  return bytes;
+}
+
+/** Quoted-printable to bytes: `=XX` is a byte, `=` at end of line is a soft break. */
+function quotedPrintableToBytes(input: string): Uint8Array {
+  const text = input.replaceAll("=\n", "");
+  const bytes: number[] = [];
+  for (let index = 0; index < text.length; index += 1) {
+    if (text[index] === "=") {
+      const hex = text.slice(index + 1, index + 3);
+      if (/^[0-9A-Fa-f]{2}$/u.test(hex)) {
+        bytes.push(Number.parseInt(hex, 16));
+        index += 2;
+        continue;
+      }
+    }
+    bytes.push(...UTF8.encode(text[index] ?? ""));
+  }
+  return new Uint8Array(bytes);
+}
+
+function decodeTransfer(part: MimePart): Uint8Array {
+  if (part.encoding === "base64") {
+    return base64ToBytes(part.raw);
+  }
+  if (part.encoding === "quoted-printable") {
+    return quotedPrintableToBytes(part.raw);
+  }
+  return UTF8.encode(part.raw);
+}
+
+function decodeText(bytes: Uint8Array, charset: string | undefined): string {
+  if (charset === undefined || charset === "") {
+    return new TextDecoder().decode(bytes);
+  }
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    return new TextDecoder().decode(bytes);
+  }
+}
+
+function decodeWords(value: string): string {
+  // Adjacent encoded words are one run of text; the whitespace between them is
+  // not part of the message (RFC 2047 section 6.2).
+  const joined = value.replaceAll(/\?=\s+=\?/gu, "?==?");
+  return joined.replaceAll(
+    ENCODED_WORD,
+    (match, charset: string, encoding: string, text: string) => {
+      const bytes =
+        encoding.toUpperCase() === "B"
+          ? base64ToBytes(text)
+          : quotedPrintableToBytes(text.replaceAll("_", " "));
+      const decoded = decodeText(bytes, charset);
+      return decoded === "" ? match : decoded;
+    },
+  );
+}
+
+function splitAddresses(value: string): string[] {
+  if (value.trim() === "") {
+    return [];
+  }
+  const out: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (const character of value) {
+    if (character === '"') {
+      quoted = !quoted;
+    }
+    if (character === "," && !quoted) {
+      out.push(current);
+      current = "";
+      continue;
+    }
+    current += character;
+  }
+  out.push(current);
+  return out
+    .map((address) => decodeWords(address).replaceAll(/\s+/gu, " ").trim())
+    .filter((address) => address !== "");
+}
+
+function filenameOf(part: MimePart): string | undefined {
+  const extended = part.dispositionParams["filename*"] ?? part.params["filename*"];
+  if (extended !== undefined) {
+    return decodeExtendedValue(extended);
+  }
+  const plain = part.dispositionParams.filename ?? part.params.name;
+  if (plain === undefined || plain.trim() === "") {
+    return undefined;
+  }
+  return decodeWords(plain).trim();
+}
+
+function defaultFilename(part: MimePart): string {
+  if (part.contentType === "message/rfc822") {
+    return "message.eml";
+  }
+  const subtype = part.contentType.split("/")[1];
+  return subtype === undefined || subtype === "" ? "attachment" : `attachment.${subtype}`;
+}
+
+function normaliseContentId(value: string): string {
+  const trimmed = value.trim().replace(/^</u, "").replace(/>$/u, "");
+  try {
+    return decodeURIComponent(trimmed).toLowerCase();
+  } catch {
+    return trimmed.toLowerCase();
+  }
+}
+
+interface Collected {
+  attachments: EmailAttachment[];
+  html: string | undefined;
+  inlineImages: Map<string, InlineImage>;
+  text: string | undefined;
+}
+
+function toAttachment(
+  part: MimePart,
+  filename: string | undefined,
+  data: Uint8Array,
+): EmailAttachment {
+  return {
+    contentType: part.contentType === "" ? "application/octet-stream" : part.contentType,
+    data,
+    filename: filename ?? defaultFilename(part),
+    size: data.length,
+  };
+}
+
+function collect(part: MimePart, out: Collected): void {
+  if (part.contentType.startsWith("multipart/")) {
+    for (const child of part.children ?? []) {
+      collect(child, out);
+    }
+    return;
+  }
+
+  const filename = filenameOf(part);
+  const data = decodeTransfer(part);
+
+  // A Content-ID on an image means the body points at it with `cid:`, so it
+  // belongs inline rather than in the attachment list.
+  if (part.contentId !== undefined && part.contentType.startsWith("image/")) {
+    out.inlineImages.set(normaliseContentId(part.contentId), {
+      contentType: part.contentType,
+      data,
+    });
+    return;
+  }
+
+  if (part.disposition === "attachment" || filename !== undefined || part.contentId !== undefined) {
+    out.attachments.push(toAttachment(part, filename, data));
+    return;
+  }
+
+  if (part.contentType === "text/html" && out.html === undefined) {
+    out.html = decodeText(data, part.params.charset);
+    return;
+  }
+
+  if (part.contentType === "text/plain" && out.text === undefined) {
+    out.text = decodeText(data, part.params.charset);
+    return;
+  }
+
+  // Anything else with a body is worth offering, so nothing is silently lost.
+  if (part.raw.trim() !== "") {
+    out.attachments.push(toAttachment(part, filename, data));
+  }
+}
+
+function parseEmail(raw: string): ParsedEmail {
+  const root = parsePart(raw);
+  const out: Collected = {
+    attachments: [],
+    html: undefined,
+    inlineImages: new Map(),
+    text: undefined,
+  };
+  collect(root, out);
+  return {
+    attachments: out.attachments,
+    cc: splitAddresses(root.headers.cc ?? ""),
+    date: decodeWords(root.headers.date ?? ""),
+    from: decodeWords(root.headers.from ?? ""),
+    html: out.html,
+    inlineImages: out.inlineImages,
+    subject: decodeWords(root.headers.subject ?? ""),
+    text: out.text,
+    to: splitAddresses(root.headers.to ?? ""),
+  };
+}
+
+function bytesToBase64(data: Uint8Array): string {
+  let binary = "";
+  const chunkSize = 0x80_00;
+  for (let offset = 0; offset < data.length; offset += chunkSize) {
+    binary += String.fromCodePoint(...data.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function toDataUrl(contentType: string, data: Uint8Array): string {
+  return `data:${contentType === "" ? "application/octet-stream" : contentType};base64,${bytesToBase64(data)}`;
+}
+
+/** Point `cid:` references at the inline images carried by the message. */
+function replaceCidUrls(html: string, images: Map<string, InlineImage>): string {
+  if (images.size === 0) {
+    return html;
+  }
+  const lookup = (cid: string): string | undefined => {
+    const image = images.get(normaliseContentId(cid));
+    return image === undefined ? undefined : toDataUrl(image.contentType, image.data);
+  };
+  return html
+    .replaceAll(
+      /(?<prefix>\bsrc\s*=\s*["']?)cid:(?<cid>[^"'\s>]+)/giu,
+      (match, prefix: string, cid: string) => {
+        const url = lookup(cid);
+        return url === undefined ? match : `${prefix}${url}`;
+      },
+    )
+    .replaceAll(/url\(\s*["']?cid:(?<cid>[^"')]+)["']?\s*\)/giu, (match, cid: string) => {
+      const url = lookup(cid);
+      return url === undefined ? match : `url("${url}")`;
+    });
+}
+
+/**
+ * Drop the parts of a message that a sandbox already blocks, so the iframe is
+ * not the only thing standing between a Word-generated mail and the page.
+ */
+function sanitizeEmailHtml(html: string): string {
+  return html
+    .replaceAll(/<script\b[^>]*>[\s\S]*?<\/script\s*>/giu, "")
+    .replaceAll(/<script\b[^>]*\/?>/giu, "")
+    .replaceAll(/<base\b[^>]*>/giu, "")
+    .replaceAll(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh[^>]*>/giu, "")
+    .replaceAll(/(?<prefix>\shref\s*=\s*["'])javascript:[^"']*/giu, "$<prefix>#")
+    .replaceAll(/\son[a-z]+\s*=\s*"[^"]*"/giu, "")
+    .replaceAll(/\son[a-z]+\s*=\s*'[^']*'/giu, "")
+    .replaceAll(/\son[a-z]+\s*=\s*[^\s>]+/giu, "");
+}
+
+export type { EmailAttachment, InlineImage, ParsedEmail };
+export { parseEmail, replaceCidUrls, sanitizeEmailHtml, toDataUrl };

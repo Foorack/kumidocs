@@ -142,8 +142,8 @@ function FilePageHeader({
         </div>
       </div>
 
-      {/* Center: Read/Edit segmented switch */}
-      {user?.canEdit === true && (
+      {/* Center: Read/Edit segmented switch. Email is always read-only. */}
+      {user?.canEdit === true && fileType !== "email" && (
         <div
           className="flex items-center rounded-md border border-border bg-muted h-7 p-0.5 gap-0.5 shrink-0"
           title={
@@ -267,7 +267,7 @@ function FilePageHeader({
             path={filePath}
             displayTitle={title}
             canEdit={user?.canEdit === true}
-            onDuplicate={handlePageDuplicate}
+            onDuplicate={fileType === "email" ? undefined : handlePageDuplicate}
             onCopyHtml={onCopyHtml}
             onExportPdf={fileType === "doc" && !editMode ? exportPagePdf : undefined}
             onMove={async (movePath) => {

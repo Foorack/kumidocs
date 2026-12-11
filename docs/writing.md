@@ -262,3 +262,11 @@ KumiDocs can also view and edit code files (`.ts`, `.js`, `.py`, `.go`, etc.) vi
 - Code folding
 - GitHub light/dark theme
 - Ctrl+S save (same commit flow as Markdown)
+
+## Email Files
+
+Commit an `.eml` file and KumiDocs shows it the way a mail client does: the subject and header fields, the message body and the attachments. Inline images the message carries with a `Content-ID` are displayed in place.
+
+Email files are always read-only. There is no editor for them and the API rejects a write, a create and any rename that would change the extension. Add mail by committing the file to the repository.
+
+The HTML body is untrusted, so it renders in a sandboxed frame with scripts disabled and remote images blocked until you choose to load them.

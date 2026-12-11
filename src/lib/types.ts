@@ -11,6 +11,7 @@ type FileType =
   | MarkdownType
   | "archive"
   | "code"
+  | "email"
   | "image"
   | "kumidraw"
   | "mermaid"

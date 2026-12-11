@@ -130,6 +130,41 @@ test.describe("rendering", () => {
     }
   });
 
+  test("an email file renders its headers, body and attachment", async ({ page }) => {
+    await page.goto("/p/mail/welcome.eml");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { name: "Welcome to the fixture" })).toBeVisible();
+    await expect(main.getByText("Mira <mira@example.com>")).toBeVisible();
+    await expect(main.getByText("Foorack <foo@example.com>")).toBeVisible();
+
+    // The HTML part renders inside its own sandboxed frame.
+    const body = page.frameLocator('iframe[title="Email body"]');
+    await expect(body.locator("b")).toHaveText("fixture");
+
+    await expect(main.getByRole("button", { name: /invoice\.pdf/u })).toBeVisible();
+  });
+
+  test("an email file is read-only even for an editor", async ({ page, request }) => {
+    await page.goto("/p/mail/welcome.eml");
+    await expect(page.getByRole("heading", { name: "Welcome to the fixture" })).toBeVisible();
+    await expect(page.getByRole("button", { exact: true, name: "Edit" })).toHaveCount(0);
+
+    const put = await request.put("/api/file?path=mail/welcome.eml", {
+      data: { content: "changed" },
+    });
+    expect(put.status()).toBe(403);
+
+    const post = await request.post("/api/file", {
+      data: { content: "x", path: "mail/new.eml" },
+    });
+    expect(post.status()).toBe(403);
+
+    const rename = await request.post("/api/file/rename", {
+      data: { from: "mail/welcome.eml", to: "mail/welcome.md" },
+    });
+    expect(rename.status()).toBe(403);
+  });
+
   test("the image library lists repo images", async ({ page }) => {
     await page.goto("/i");
     const main = page.getByRole("main");

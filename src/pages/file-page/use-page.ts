@@ -154,13 +154,18 @@ function useFilePage(): UseFilePageReturn {
     if (user?.canEdit !== true) {
       return;
     }
+    // Email files are read-only on the server too; this only stops the UI
+    // from opening an editor that could never save.
+    if (fileType === "email") {
+      return;
+    }
     if (editLocked && editLocked.id !== user.id) {
       toast.warning(`${editLocked.name} is currently editing this page.`);
       return;
     }
     wsClient.startEditing(filePath);
     setEditMode(true);
-  }, [user, editLocked, filePath]);
+  }, [user, editLocked, filePath, fileType]);
 
   const exitEdit = useCallback(async () => {
     await savePromiseRef.current;
