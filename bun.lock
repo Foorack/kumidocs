@@ -5,7 +5,7 @@
     "": {
       "name": "kumidocs",
       "dependencies": {
-        "@iconify-json/devicon": "1.2.71",
+        "@iconify-json/devicon": "1.2.89",
         "@iconify-json/flag": "1.2.16",
         "@iconify-json/fluent-color": "1.2.21",
         "@iconify-json/glyphs-poly": "1.2.0",
@@ -81,7 +81,7 @@
 
     "@floating-ui/utils": ["@floating-ui/utils@0.2.11", "", {}, "sha512-RiB/yIh78pcIxl6lLMG0CgBXAZ2Y0eVHqMPYugu+9U0AeT6YBeiJpf7lbdJNIugFP5SIjwNRgo4DhR1Qxi26Gg=="],
 
-    "@iconify-json/devicon": ["@iconify-json/devicon@1.2.71", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-1o+Zl3QveZZoE6VMUl9hL4FEtyHC1NeUHO8sqBm2vb7oG1hL/43uzjKPXolG2tkQRkcEoi6TjH2qMss+xPCdAw=="],
+    "@iconify-json/devicon": ["@iconify-json/devicon@1.2.89", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-KxV7lHS5Rd6yEXNhckz+c1TdeqaMFSFMd4c/9VR0Hx3I/8v8bk3AeZEAElPvIlcjs188B/gszIMEpbzXyELzVQ=="],
 
     "@iconify-json/flag": ["@iconify-json/flag@1.2.16", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-kqKj5IdsMJ26gKJjhYdkuqT38EFa0VHTecBn7mcil7vjvn/AOpAoCqOJqvg+DQnuuIBNT/y/GxHmrZQlbQSErg=="],
 
