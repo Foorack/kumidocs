@@ -46,6 +46,7 @@
     "oxc/no-async-await": "off",
     "oxc/no-optional-chaining": "off",
     "oxc/no-rest-spread-properties": "off",
+    "typescript/explicit-function-return-type": ["error", { "allowExpressions": true }],
     "typescript/no-misused-promises": "off",
     "typescript/prefer-readonly-parameter-types": "off",
     "typescript/require-await": "off",
