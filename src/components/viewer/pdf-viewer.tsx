@@ -189,6 +189,9 @@ export default function PdfViewer({
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(0);
   const [pane, setPane] = useState<HTMLDivElement | undefined>();
+  /** The padded box the pages sit in. Its content box is how wide a page may
+   *  be; the pane's own width includes padding a page must not use. */
+  const [stage, setStage] = useState<HTMLDivElement | undefined>();
   // Only the newest load may set state, so a slow fetch cannot replace the
   // document the reader has already moved on from.
   const loads = useRef(0);
@@ -245,24 +248,29 @@ export default function PdfViewer({
 
   // The page width follows the pane, so a window resize re-fits the document
   // instead of cropping it. The pane only exists once the document has loaded,
-  // so it is held as state rather than a ref: an effect on mount would run
-  // against the loading screen and never measure anything.
+  // so the padded box the pages sit in is held as state rather than a ref: an
+  // effect on mount would run against the loading screen and never measure
+  // anything. Its content box is the room a page may take, not the pane's own
+  // width: the padding is not somewhere a page may go, and counting it was
+  // what pushed the document sideways in a narrow window.
+  // ResizeObserver reports the content box, so the padding is already out of
+  // the number it gives, and it fires on observe so nothing has to be measured
+  // by hand first.
   useEffect(() => {
-    if (pane === undefined) {
+    if (stage === undefined) {
       return undefined;
     }
-    const measure = (): void => {
-      // The padding lives on the inner wrapper, not on the pane, so the pane's
-      // own width is the room a page may take without scrolling sideways.
-      setWidth(pane.clientWidth);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(pane);
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[0];
+      if (entry !== undefined) {
+        setWidth(entry.contentRect.width);
+      }
+    });
+    observer.observe(stage);
     return (): void => {
       observer.disconnect();
     };
-  }, [pane]);
+  }, [stage]);
 
   const download = useCallback((): void => {
     if (loaded === undefined) {
@@ -348,8 +356,15 @@ export default function PdfViewer({
           setPane(element ?? undefined);
         }}
         className="min-h-0 flex-1 overflow-auto"
+        aria-label="Pages"
+        role="region"
       >
-        <div className="flex flex-col gap-6 p-8">
+        <div
+          ref={(element) => {
+            setStage(element ?? undefined);
+          }}
+          className="flex flex-col gap-6 p-8"
+        >
           {Array.from({ length: loaded.pageCount }, (_, index) => (
             <PdfPage
               key={String(index + 1)}

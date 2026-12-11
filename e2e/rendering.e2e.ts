@@ -254,6 +254,18 @@ test.describe("rendering", () => {
       .toBeGreaterThan(600);
   });
 
+  test("a narrow window does not scroll the document sideways", async ({ page }) => {
+    await page.setViewportSize({ height: 900, width: 700 });
+    await page.goto("/p/files/report.pdf");
+    const pane = page.getByRole("region", { name: "Pages" });
+    await expect(pane.getByRole("img", { exact: true, name: "Page 1" })).toBeVisible();
+    // The page is sized to the room the pane actually has. A window too narrow
+    // for the 900 px maximum must therefore not push the document sideways.
+    await expect
+      .poll(async () => pane.evaluate((el: HTMLElement) => el.scrollWidth - el.clientWidth))
+      .toBeLessThanOrEqual(1);
+  });
+
   test("a page just below the fold is drawn before it is scrolled to", async ({ page }) => {
     await page.goto("/p/files/long.pdf");
     const main = page.getByRole("main");
