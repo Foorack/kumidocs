@@ -172,6 +172,42 @@ describe("parseEmail", () => {
     expect(parse(raw).subject).toBe("日本語のメール");
   });
 
+  it("decodes a header that carries raw UTF-8 instead of an encoded word", () => {
+    // Plenty of clients ignore RFC 2047 and send the text as it is. Reading
+    // those bytes as latin-1 would show "Hej dÃ¤r" and "rÃ¤ksmÃ¶rgÃ¥s.pdf".
+    const body = [
+      "--X",
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "Body",
+      "--X",
+      "Content-Type: application/pdf",
+      'Content-Disposition: attachment; filename="räksmörgås.pdf"',
+      "",
+      "x",
+      "--X--",
+      "",
+    ].join("\r\n");
+    const raw = new TextEncoder().encode(
+      message(
+        ["From: Jörn <jorn@example.com>", "Subject: Hej där", "Content-Type: multipart/mixed; boundary=X"].join(
+          "\r\n",
+        ),
+        body,
+      ),
+    );
+    const email = parseEmail(raw);
+    expect(email.subject).toBe("Hej där");
+    expect(email.from).toBe("Jörn <jorn@example.com>");
+    expect(email.attachments[0]?.filename).toBe("räksmörgås.pdf");
+  });
+
+  it("reads a windows-1252 header as text rather than as broken UTF-8", () => {
+    // "Café crème" as an older client would send it: one byte per character.
+    const raw = fileBytes(message("Subject: Caf\u00E9 cr\u00E8me", ""));
+    expect(parseEmail(raw).subject).toBe("Café crème");
+  });
+
   it("offers a Content-ID image as an attachment when the body never uses it", () => {
     const body = [
       "--R",

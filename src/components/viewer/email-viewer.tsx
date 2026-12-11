@@ -78,7 +78,16 @@ function Field({ label, values }: { label: string; values: string[] }): JSX.Elem
   );
 }
 
-export default function EmailViewer({ path }: { path: string }): JSX.Element {
+export default function EmailViewer({
+  path,
+  revision,
+}: {
+  path: string;
+  /** The page's text as the last load read it. Only a change signal: the bytes
+   *  are fetched again when it changes, so a message edited in the repository
+   *  shows its new content instead of the copy loaded on first render. */
+  revision: string;
+}): JSX.Element {
   const [raw, setRaw] = useState<Uint8Array | undefined>();
   const [failed, setFailed] = useState(false);
   const [remoteImages, setRemoteImages] = useState(false);
@@ -106,7 +115,7 @@ export default function EmailViewer({ path }: { path: string }): JSX.Element {
         }
       }
     })();
-  }, [path]);
+  }, [path, revision]);
 
   const email = useMemo(() => (raw === undefined ? undefined : parseEmail(raw)), [raw]);
 

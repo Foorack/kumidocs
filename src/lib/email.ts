@@ -266,6 +266,25 @@ function decodeText(bytes: Uint8Array, charset: string | undefined): string {
   }
 }
 
+const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true });
+const LEGACY_TEXT = new TextDecoder("windows-1252");
+
+/**
+ * Decode a stretch of header text that carries no encoded words. RFC 2047 says
+ * non-ASCII belongs in an encoded word, and plenty of clients ignore that and
+ * send raw UTF-8, while older ones send windows-1252. Valid UTF-8 is taken as
+ * UTF-8, and anything else as the legacy charset, so neither turns into
+ * replacement characters.
+ */
+function decodeRawText(binary: string): string {
+  const bytes = binaryStringToBytes(binary);
+  try {
+    return STRICT_UTF8.decode(bytes);
+  } catch {
+    return LEGACY_TEXT.decode(bytes);
+  }
+}
+
 const BLANK = /^\s*$/u;
 
 function concatBytes(chunks: Uint8Array[]): Uint8Array {
@@ -340,7 +359,7 @@ function encodedRun(
 function decodeWords(value: string): string {
   const words = [...value.matchAll(ENCODED_WORD)];
   if (words.length === 0) {
-    return value;
+    return decodeRawText(value);
   }
   const out: string[] = [];
   let cursor = 0;
@@ -352,13 +371,13 @@ function decodeWords(value: string): string {
       continue;
     }
     const start = words[index]?.index ?? 0;
-    out.push(value.slice(cursor, start));
+    out.push(decodeRawText(value.slice(cursor, start)));
     const decoded = decodeText(run.bytes, run.charset);
     out.push(decoded === "" ? value.slice(start, run.end) : decoded);
     cursor = run.end;
     index = run.next;
   }
-  out.push(value.slice(cursor));
+  out.push(decodeRawText(value.slice(cursor)));
   return out.join("");
 }
 

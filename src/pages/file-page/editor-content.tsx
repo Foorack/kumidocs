@@ -127,10 +127,12 @@ function buildEditorContent({
   const viewContent = resolvedContent ?? content;
   if (fileType === "email") {
     // The viewer fetches the message as bytes itself: an .eml keeps its own
-    // charsets, and this content has already been decoded as UTF-8.
+    // charsets, and this content has already been decoded as UTF-8. It passes
+    // that text along only as a revision, so a change made in the repository
+    // reloads the message here too.
     return (
       <div className="h-full overflow-hidden">
-        <EmailViewer path={filePath} />
+        <EmailViewer path={filePath} revision={rawContent} />
       </div>
     );
   }
