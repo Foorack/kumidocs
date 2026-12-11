@@ -17,7 +17,8 @@
  */
 
 import tailwindPlugin from "bun-plugin-tailwind";
-import { chmod, readdir, rm } from "node:fs/promises";
+import { chmod, cp, mkdir, readdir, rm } from "node:fs/promises";
+import { pdfAssetDir } from "../src/lib/pdf-assets";
 
 const join = (...segments: string[]): string => segments.join("/");
 
@@ -67,14 +68,44 @@ if (!frontendResult.success) {
   process.exit(1);
 }
 
-// Precompress scripts and styles. The server sends the .gz copy to clients
-// that accept gzip, which is about a third of the size.
-for (const name of await readdir(publicDir)) {
-  if (name.endsWith(".js") || name.endsWith(".css")) {
-    const file = join(publicDir, name);
-    await Bun.write(`${file}.gz`, Bun.gzipSync(await Bun.file(file).bytes(), { level: 9 }));
+// pdf.js parses in a worker and fetches its other parts — CMaps, standard
+// fonts, the JPX/JBIG2/ICC decoders — as separate files rather than as part of
+// the bundle, so they are copied in beside the rest. The directory carries the
+// pdf.js version, so it can be cached for good and a newer pdf.js cannot be
+// paired with older parts.
+// oxlint-disable-next-line typescript/no-unsafe-assignment
+const pdfjsPkg: { version: string } = JSON.parse(
+  await Bun.file(join(root, "node_modules/pdfjs-dist/package.json")).text(),
+);
+const pdfSource = join(root, "node_modules/pdfjs-dist");
+const pdfTarget = join(publicDir, pdfAssetDir(pdfjsPkg.version));
+await mkdir(pdfTarget, { recursive: true });
+await Bun.write(
+  join(pdfTarget, "pdf.worker.mjs"),
+  Bun.file(join(pdfSource, "build/pdf.worker.min.mjs")),
+);
+for (const name of ["cmaps", "standard_fonts", "wasm", "iccs"]) {
+  await cp(join(pdfSource, name), join(pdfTarget, name), { recursive: true });
+}
+
+// Precompress scripts and styles, here and in the pdf.js directory. The server
+// sends the .gz copy to clients that accept gzip, which is about a third of the
+// size.
+async function precompress(dir: string): Promise<void> {
+  for (const entry of await readdir(dir, { withFileTypes: true })) {
+    const file = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      await precompress(file);
+    } else if (
+      entry.name.endsWith(".js") ||
+      entry.name.endsWith(".css") ||
+      entry.name.endsWith(".mjs")
+    ) {
+      await Bun.write(`${file}.gz`, Bun.gzipSync(await Bun.file(file).bytes(), { level: 9 }));
+    }
   }
 }
+await precompress(publicDir);
 
 // Step 2: Icon packs, one file per pack for /api/icons/:pack. Clients load a
 // pack only when a diagram needs it.

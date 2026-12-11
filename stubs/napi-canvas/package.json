@@ -1,0 +1,8 @@
+{
+	"name": "@napi-rs/canvas",
+	"version": "1.0.13",
+	"description": "Empty stand-in. pdfjs-dist lists @napi-rs/canvas as an optional dependency for rendering pages to a canvas in Node. KumiDocs only uses the browser build, so the real package (66 MB of platform binaries) is never loaded. See the overrides block in package.json.",
+	"license": "MIT",
+	"main": "index.js",
+	"types": "index.d.ts"
+}

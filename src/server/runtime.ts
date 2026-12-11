@@ -136,13 +136,21 @@ const runtimeEnv: Record<string, string | undefined> = process.env;
 // ---------------------------------------------------------------------------
 
 const MIME_TYPES: Record<string, string> = {
+  // The pdf.js parts are served under their own names, so each needs one:
+  // the ADOBE CMaps, the Type 1 standard fonts, the ICC profiles and the
+  // TrueType fallbacks. A .wasm without its own type is refused by
+  // WebAssembly.instantiateStreaming.
+  ".bcmap": "application/octet-stream",
   ".css": "text/css; charset=utf-8",
   ".html": "text/html; charset=utf-8",
+  ".icc": "application/vnd.iccprofile",
   ".js": "application/javascript; charset=utf-8",
   ".json": "application/json; charset=utf-8",
   ".mjs": "application/javascript; charset=utf-8",
+  ".pfb": "application/octet-stream",
   ".png": "image/png",
   ".svg": "image/svg+xml",
+  ".ttf": "font/ttf",
   ".wasm": "application/wasm",
   ".webp": "image/webp",
   ".woff2": "font/woff2",

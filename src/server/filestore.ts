@@ -79,6 +79,13 @@ const IGNORED_NAMES = new Set([".git", "node_modules", ".DS_Store", ".env", "dis
 
 const IGNORED_EXT = new Set([".lock", ".log", ".map"]);
 
+/** Only text is held as content. Everything else is registered by path with an
+ *  empty string, so a decode of a PDF or an image never lands in the cache. */
+function isTextPath(relPath: string): boolean {
+  const ext = path.extname(relPath).toLowerCase();
+  return ext === ".md" || ext === ".eml" || CODE_TYPES.has(ext) || ext === "";
+}
+
 async function scanDir(basePath: string, dirPath: string, ig: IgnoreChecker): Promise<void> {
   let entries;
   try {
@@ -108,7 +115,7 @@ async function scanDir(basePath: string, dirPath: string, ig: IgnoreChecker): Pr
           return;
         }
         // Only read text files; for others store empty string as marker
-        if (ext === ".md" || ext === ".eml" || CODE_TYPES.has(ext) || ext === "") {
+        if (isTextPath(relPath)) {
           try {
             const content = await readTextFile(fullPath);
             fileCache.set(relPath, content);
@@ -170,6 +177,13 @@ async function deleteFileFromRepo(filePath: string, config: Config): Promise<voi
 
 async function reloadFile(filePath: string, config: Config): Promise<void> {
   const fullPath = path.join(config.repoPath, filePath);
+  // A PDF or an image changed on disk is registered, not decoded: reading it as
+  // text would put the bytes' mojibake in the cache and keep it there.
+  if (!isTextPath(filePath)) {
+    fileCache.set(filePath, "");
+    invalidateTree();
+    return;
+  }
   try {
     const content = await readTextFile(fullPath);
     fileCache.set(filePath, content);

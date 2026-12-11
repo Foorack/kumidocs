@@ -270,3 +270,11 @@ Commit an `.eml` file and KumiDocs shows it the way a mail client does: the subj
 Email files are always read-only. There is no editor for them and the API rejects a write, a create and any rename that would change the extension. Add mail by committing the file to the repository.
 
 The HTML body is untrusted, so it renders in a sandboxed frame with scripts disabled and remote images blocked until you choose to load them.
+
+## PDF Files
+
+Commit a `.pdf` and KumiDocs opens it as a document: every page is drawn in place, the whole file scrolls as one column, and the toolbar carries a zoom and a download.
+
+PDF files are read-only, the same way email is. The API rejects a write, a create and any rename that would change the extension, so a document is added by committing it to the repository.
+
+Parsing runs in a worker from [pdf.js](https://mozilla.github.io/pdf.js/), which is bundled with the app and served from the same origin. Pages are drawn only when they come near the viewport, so a long document does not cost a canvas per page up front.

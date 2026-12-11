@@ -1,6 +1,6 @@
 import { assertJsonObject } from "@/lib/utils";
 import { checkBodySize, isSafePath } from "./api-utils";
-import { isEmailPath } from "@/lib/filetypes";
+import { isReadOnlyPath } from "@/lib/filetypes";
 import {
   broadcastPageChanged,
   broadcastPageCreated,
@@ -113,8 +113,8 @@ async function apiFilePut(url: URL, req: Request, user: User, config: Config): P
   if (!isSafePath(config.repoPath, filePath)) {
     return new Response("Forbidden", { status: 403 });
   }
-  if (isEmailPath(filePath)) {
-    return Response.json({ error: "Email files are read-only" }, { status: 403 });
+  if (isReadOnlyPath(filePath)) {
+    return Response.json({ error: "This file type is read-only" }, { status: 403 });
   }
 
   // Enforce the WebSocket edit lock: reject writes from users who don't hold it
@@ -200,8 +200,8 @@ async function apiFileCreate(req: Request, user: User, config: Config): Promise<
   if (!isSafePath(config.repoPath, filePath)) {
     return new Response("Forbidden", { status: 403 });
   }
-  if (isEmailPath(filePath)) {
-    return Response.json({ error: "Email files are read-only" }, { status: 403 });
+  if (isReadOnlyPath(filePath)) {
+    return Response.json({ error: "This file type is read-only" }, { status: 403 });
   }
   if (getFile(filePath) !== undefined) {
     return Response.json({ error: "File already exists" }, { status: 409 });
@@ -290,11 +290,11 @@ async function apiFileRename(req: Request, user: User, config: Config): Promise<
   if (!isSafePath(config.repoPath, from) || !isSafePath(config.repoPath, to)) {
     return new Response("Forbidden", { status: 403 });
   }
-  // A rename that changes the extension would launder an email into an
-  // editable page, or the reverse. Pure moves keep both ends the same.
-  if (isEmailPath(from) !== isEmailPath(to)) {
+  // A rename that changes the extension would launder a message or a document
+  // into an editable page, or the reverse. Pure moves keep both ends the same.
+  if (isReadOnlyPath(from) !== isReadOnlyPath(to)) {
     return Response.json(
-      { error: "Email files cannot be renamed to or from another type" },
+      { error: "A read-only file cannot be renamed to or from another type" },
       { status: 403 },
     );
   }

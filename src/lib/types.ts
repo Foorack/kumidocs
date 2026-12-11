@@ -17,6 +17,7 @@ type FileType =
   | "mermaid"
   | "other"
   | "pageinfo"
+  | "pdf"
   | "toc";
 
 interface FileEntry {

@@ -79,6 +79,7 @@ README.md              → home page
 images/                → uploaded images (SHA256.ext naming)
 **/*.md                → doc pages / slide decks
 **/*.eml               → email messages (read-only)
+**/*.pdf               → PDF documents (read-only)
 **/*.{ts,js,...}       → code files
 ```
 
