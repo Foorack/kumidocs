@@ -134,8 +134,8 @@ test.describe("rendering", () => {
     await page.goto("/p/mail/welcome.eml");
     const main = page.getByRole("main");
     await expect(main.getByRole("heading", { name: "Welcome to the fixture" })).toBeVisible();
-    await expect(main.getByText("Mira <mira@example.com>")).toBeVisible();
-    await expect(main.getByText("Foorack <foo@example.com>")).toBeVisible();
+    await expect(main.getByText("Alice <alice@example.com>")).toBeVisible();
+    await expect(main.getByText("Bob <bob@example.com>")).toBeVisible();
 
     // The HTML part renders inside its own sandboxed frame.
     const body = page.frameLocator('iframe[title="Email body"]');

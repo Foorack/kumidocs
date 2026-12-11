@@ -82,8 +82,8 @@ Edit the config file and set the \`cache_dir\` option.
 `,
   "images/logo.png": PIXEL_PNG,
   "mail/welcome.eml": [
-    "From: Mira <mira@example.com>",
-    "To: Foorack <foo@example.com>",
+    "From: Alice <alice@example.com>",
+    "To: Bob <bob@example.com>",
     "Subject: Welcome to the fixture",
     "Date: Thu, 1 Jan 2026 09:00:00 +0000",
     'Content-Type: multipart/mixed; boundary="MIX"',
