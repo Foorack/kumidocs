@@ -29,8 +29,10 @@ import publicDir from "./public-dir";
 import apiEmojiSvg from "./api-emoji";
 
 // No 'unsafe-inline' or 'unsafe-eval' in script-src: the page ships no inline
-// script, so a missed sanitizer case cannot execute as script.
-const SPA_CSP = `default-src 'self'; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self' ws: wss:`;
+// script, so a missed sanitizer case cannot execute as script. 'wasm-unsafe-eval'
+// is narrower than either: it allows WebAssembly to compile, which the pdf.js
+// JPX and JBIG2 decoders need, and it does not allow JavaScript eval.
+const SPA_CSP = `default-src 'self'; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; font-src 'self' data:; connect-src 'self' ws: wss:`;
 
 async function serveSPA(req: Request): Promise<Response> {
   const rel = new URL(req.url).pathname.replace(/^\/+/u, "") || "index.html";

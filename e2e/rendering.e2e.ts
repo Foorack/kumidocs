@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 test.describe("rendering", () => {
@@ -170,7 +172,7 @@ test.describe("rendering", () => {
     const main = page.getByRole("main");
     await expect(main.getByText("2 pages")).toBeVisible();
 
-    const first = main.getByRole("img", { name: "Page 1" });
+    const first = main.getByRole("img", { exact: true, name: "Page 1" });
     await expect(first).toBeVisible();
     // The canvas is only a page once pdf.js has painted it.
     await expect
@@ -180,6 +182,56 @@ test.describe("rendering", () => {
     await main.getByRole("button", { name: "Zoom in" }).click();
     await expect(main.getByText("125%")).toBeVisible();
     await expect(main.getByRole("button", { name: "Download" })).toBeVisible();
+  });
+
+  test("the pdf.js parts a document needs are served beside the app", async ({ request }) => {
+    // pdf.js fetches its worker, CMaps, fonts and decoders at runtime. If the
+    // build stops copying them this passes while a Japanese PDF renders blank,
+    // so the paths are checked rather than the viewer.
+    // oxlint-disable-next-line typescript/no-unsafe-assignment
+    const pkg: { version: string } = JSON.parse(
+      await readFile(
+        path.join(import.meta.dir, "..", "node_modules/pdfjs-dist/package.json"),
+        "utf8",
+      ),
+    );
+    const base = `/pdf.${pkg.version}`;
+
+    const worker = await request.get(`${base}/pdf.worker.mjs`);
+    expect(worker.status()).toBe(200);
+    expect(worker.headers()["content-type"]).toBe("application/javascript; charset=utf-8");
+
+    const cmap = await request.get(`${base}/cmaps/UniJIS-UCS2-H.bcmap`);
+    expect(cmap.status()).toBe(200);
+
+    const font = await request.get(`${base}/standard_fonts/FoxitSans.pfb`);
+    expect(font.status()).toBe(200);
+
+    const wasm = await request.get(`${base}/wasm/openjpeg.wasm`);
+    expect(wasm.status()).toBe(200);
+    expect(wasm.headers()["content-type"]).toBe("application/wasm");
+  });
+
+  test("a page far from the viewport gives its pixels back", async ({ page }) => {
+    await page.goto("/p/files/long.pdf");
+    const main = page.getByRole("main");
+    const first = main.getByRole("img", { exact: true, name: "Page 1" });
+    await expect
+      .poll(async () => first.evaluate((canvas: HTMLCanvasElement) => canvas.width))
+      .toBeGreaterThan(0);
+
+    // A page at 900 CSS px is 18 MB of bitmap, so the far ones are released
+    // rather than kept for the life of the view.
+    await main.getByRole("img", { exact: true, name: "Page 20" }).scrollIntoViewIfNeeded();
+    await expect
+      .poll(async () => first.evaluate((canvas: HTMLCanvasElement) => canvas.width))
+      .toBe(0);
+
+    // And drawn again on the way back, from the document still in memory.
+    await first.scrollIntoViewIfNeeded();
+    await expect
+      .poll(async () => first.evaluate((canvas: HTMLCanvasElement) => canvas.width))
+      .toBeGreaterThan(0);
   });
 
   test("a PDF is read-only even for an editor", async ({ page, request }) => {

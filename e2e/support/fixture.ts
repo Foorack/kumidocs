@@ -98,6 +98,9 @@ The end.
 box (40, 40) (200, 80) #3498db "Client"
 box (360, 40) (200, 80) #2ecc71 :nginx "Server"
 `,
+  // Long enough that the first page leaves the keep margin when the last one
+  // is on screen, which is what the viewer's release path is tested against.
+  "files/long.pdf": buildPdf(Array.from({ length: 20 }, (_, index) => `Page ${String(index + 1)}`)),
   "files/report.pdf": buildPdf(["KumiDocs fixture", "Page two of the fixture"]),
   "flow.mermaid": "graph LR\n  A[Start] --> B[Finish]\n",
   "guide.md": `---

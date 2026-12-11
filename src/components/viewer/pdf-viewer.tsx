@@ -2,13 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp, Download } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { getFileBytes } from "@/lib/api";
-
-/**
- * pdf.js parses off the main thread, so it needs its worker as a module the
- * browser can fetch from our own origin. scripts/build.ts copies it into the
- * public directory, named after the pdf.js version it came from.
- */
-const workerFile = (version: string): string => `pdf.worker.${version}.mjs`;
+import { pdfAssetUrl } from "@/lib/pdf-assets";
 
 const MIN_ZOOM = 0.5;
 const MAX_ZOOM = 3;
@@ -19,6 +13,10 @@ const DEFAULT_RATIO = 297 / 210;
 /** Render a page once it is this far outside the viewport, so the next one is
  *  already sharp by the time it is scrolled to. */
 const RENDER_MARGIN = "800px";
+/** Keep a rendered page's pixels while it is this far outside the viewport.
+ *  Past that the canvas is released: at 900 CSS px and density 2 a page is
+ *  about 18 MB, so a long document would otherwise hold gigabytes. */
+const KEEP_MARGIN = "2000px";
 
 interface Loaded {
   doc: PDFDocumentProxy;
@@ -39,10 +37,14 @@ function PdfPage({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [ratio, setRatio] = useState(DEFAULT_RATIO);
   const [near, setNear] = useState(false);
+  const [kept, setKept] = useState(false);
   // Only the newest pass may set state, so a slow page cannot replace the one
   // the reader has already scrolled past.
   const passes = useRef(0);
   const renders = useRef(0);
+  // The page width the canvas currently holds, so a page that scrolls back
+  // into range is not drawn a second time for nothing.
+  const drawn = useRef(0);
 
   // Reserve the page's own shape before it has rendered, so the scroll
   // position does not jump when the canvas arrives.
@@ -66,24 +68,46 @@ function PdfPage({
     if (holder === null) {
       return undefined;
     }
-    const observer = new IntersectionObserver(
+    // Two margins: one says when to draw a page, the wider one when to let go
+    // of its pixels. Keeping them apart means scrolling back over a page you
+    // already read does not draw it again.
+    const renderer = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
-            setNear(true);
-          }
+          setNear(entry.isIntersecting);
         }
       },
       { rootMargin: RENDER_MARGIN },
     );
-    observer.observe(holder);
+    const keeper = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          setKept(entry.isIntersecting);
+        }
+      },
+      { rootMargin: KEEP_MARGIN },
+    );
+    renderer.observe(holder);
+    keeper.observe(holder);
     return (): void => {
-      observer.disconnect();
+      renderer.disconnect();
+      keeper.disconnect();
     };
   }, []);
 
   useEffect(() => {
-    if (!near || width === 0) {
+    const surface = canvasRef.current;
+    if (!kept) {
+      drawn.current = 0;
+      if (surface !== null) {
+        // Zero the bitmap rather than only clearing it: the element keeps its
+        // size from the style, and the allocation goes back.
+        surface.width = 0;
+        surface.height = 0;
+      }
+      return undefined;
+    }
+    if (!near || width === 0 || drawn.current === width) {
       return undefined;
     }
     const pass = renders.current + 1;
@@ -98,8 +122,9 @@ function PdfPage({
         }
         const base = page.getViewport({ scale: 1 });
         // Render at physical pixels so the text is sharp on a high-density
-        // screen, then size the element in CSS pixels.
-        const density = Math.min(window.devicePixelRatio || 1, 3);
+        // screen, then size the element in CSS pixels. Beyond 2x the extra
+        // samples cost memory faster than they add detail.
+        const density = Math.min(window.devicePixelRatio || 1, 2);
         const viewport = page.getViewport({ scale: (width / base.width) * density });
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
@@ -107,6 +132,7 @@ function PdfPage({
         canvas.style.height = `${String(Math.round(width / (base.width / base.height)))}px`;
         task = page.render({ canvas, viewport });
         await task.promise;
+        drawn.current = width;
       } catch {
         // A cancelled render rejects with RenderingCancelledException, which is
         // the normal way a zoom or a scroll interrupts the previous frame.
@@ -116,7 +142,7 @@ function PdfPage({
       renders.current += 1;
       task?.cancel();
     };
-  }, [doc, pageNumber, width, near]);
+  }, [doc, pageNumber, width, near, kept]);
 
   return (
     <div
@@ -162,13 +188,22 @@ export default function PdfViewer({
         // document, not text.
         const bytes = await getFileBytes(path);
         const pdfjs = await import("pdfjs-dist");
-        pdfjs.GlobalWorkerOptions.workerSrc = new URL(
-          workerFile(pdfjs.version),
-          document.baseURI,
-        ).href;
+        // pdf.js parses off the main thread and pulls its own parts over the
+        // network, so it needs the directory scripts/build.ts wrote. Without
+        // the CMaps a document whose CJK font is not embedded renders blank,
+        // and without the wasm decoders a JPX or JBIG2 scan does the same.
+        const assetUrl = pdfAssetUrl(pdfjs.version);
+        pdfjs.GlobalWorkerOptions.workerSrc = `${assetUrl}pdf.worker.mjs`;
         // getDocument hands the buffer to the worker, so it gets a copy and the
         // original stays whole for the download button.
-        task = pdfjs.getDocument({ data: new Uint8Array(bytes) });
+        task = pdfjs.getDocument({
+          cMapPacked: true,
+          cMapUrl: `${assetUrl}cmaps/`,
+          data: new Uint8Array(bytes),
+          iccUrl: `${assetUrl}iccs/`,
+          standardFontDataUrl: `${assetUrl}standard_fonts/`,
+          wasmUrl: `${assetUrl}wasm/`,
+        });
         const doc = await task.promise;
         if (loads.current === load) {
           setLoaded({ bytes, doc, pageCount: doc.numPages });
