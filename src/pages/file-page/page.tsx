@@ -92,6 +92,7 @@ export default function FilePage(): JSX.Element {
   const editorContent = buildEditorContent({
     content,
     editMode,
+    filePath,
     fileType,
     handleChange,
     handleSave,

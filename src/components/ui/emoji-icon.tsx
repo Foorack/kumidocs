@@ -11,6 +11,7 @@ const FLUENT_TYPE_ICONS: Record<string, string> = {
   archive: "DocumentFolder24Color",
   code: "Code24Color",
   doc: "TextBulletListSquare24Color",
+  email: "Mail24Color",
   image: "Image24Color",
   kumidraw: "DesignIdeas24Color",
   mermaid: "Molecule24Color",

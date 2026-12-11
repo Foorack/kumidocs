@@ -60,6 +60,26 @@ test.describe("api", () => {
     expect(snakeHit?.path).toBe("guide/setup.md");
   });
 
+  test("the raw route serves a file's bytes and refuses a path outside the repo", async ({
+    request,
+  }) => {
+    const res = await request.get("/api/file/raw?path=mail/welcome.eml");
+    expect(res.status()).toBe(200);
+    // Bytes are handed out as a download, never as something the browser would
+    // render or sniff into a type of its own choosing.
+    expect(res.headers()["content-type"]).toBe("application/octet-stream");
+    expect(res.headers()["x-content-type-options"]).toBe("nosniff");
+    const body = await res.body();
+    expect(body.subarray(0, 5).toString("latin1")).toBe("From:");
+    expect(body.toString("latin1")).toContain("Subject: Welcome to the fixture");
+
+    const missing = await request.get("/api/file/raw?path=mail/absent.eml");
+    expect(missing.status()).toBe(404);
+
+    const escape = await request.get("/api/file/raw?path=../../etc/passwd");
+    expect(escape.status()).toBe(403);
+  });
+
   test("unknown API paths return a JSON 404", async ({ request }) => {
     const res = await request.get("/api/does-not-exist");
     expect(res.status()).toBe(404);

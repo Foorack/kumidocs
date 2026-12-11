@@ -7,6 +7,7 @@ import {
   apiFileGet,
   apiFileHistory,
   apiFilePut,
+  apiFileRaw,
   apiEmojis,
   apiIconPack,
   apiFileRename,
@@ -209,6 +210,16 @@ async function buildRoutes(
           return user;
         }
         return apiFilePut(new URL(req.url), req, user, config);
+      },
+    },
+
+    "/api/file/raw": {
+      async GET(req: Request) {
+        const user = requireUserOr(req);
+        if (user instanceof Response) {
+          return user;
+        }
+        return apiFileRaw(new URL(req.url), config);
       },
     },
 

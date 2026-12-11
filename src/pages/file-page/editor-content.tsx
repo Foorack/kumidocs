@@ -2,6 +2,7 @@ import type { Dispatch, ReactNode, Ref, RefObject, SetStateAction } from "react"
 import type { FileType, PresenceUser, User } from "@/lib/types";
 import CodeEditor from "@/components/editor/markdown/code-editor";
 import CsvGrid from "@/components/editor/markdown/csv-grid";
+import EmailViewer from "@/components/viewer/email-viewer";
 import KumidrawEditor from "@/components/editor/kumidraw/kumidraw-editor";
 import type { PageMeta as DocMeta } from "@/lib/frontmatter";
 import MarkdownEditor from "@/components/editor/markdown/editor";
@@ -86,6 +87,7 @@ const SAVE_BADGE_TEXT: Record<SaveStatus, string> = {
 
 interface EditorContentProps {
   fileType: FileType;
+  filePath: string;
   editMode: boolean;
   content: string;
   /** Wiki-link-resolved markdown (view mode only). Falls back to `content` if undefined. */
@@ -105,6 +107,7 @@ interface EditorContentProps {
 
 function buildEditorContent({
   fileType,
+  filePath,
   editMode,
   content,
   resolvedContent,
@@ -122,6 +125,17 @@ function buildEditorContent({
 }: EditorContentProps): ReactNode {
   // Use wiki-link-resolved content in view mode when available
   const viewContent = resolvedContent ?? content;
+  if (fileType === "email") {
+    // The viewer fetches the message as bytes itself: an .eml keeps its own
+    // charsets, and this content has already been decoded as UTF-8. It passes
+    // that text along only as a revision, so a change made in the repository
+    // reloads the message here too.
+    return (
+      <div className="h-full overflow-hidden">
+        <EmailViewer path={filePath} revision={rawContent} />
+      </div>
+    );
+  }
   if (fileType === "sheet") {
     return (
       <div className="h-full overflow-hidden">

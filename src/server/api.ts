@@ -97,7 +97,14 @@ function apiIconPack(name: string): Response {
 }
 
 export { apiBacklinks, apiEmojis, apiIconPack, apiMe, apiSearch, apiTree };
-export { apiFileCreate, apiFileDelete, apiFileGet, apiFilePut, apiFileRename } from "./api-file";
+export {
+  apiFileCreate,
+  apiFileDelete,
+  apiFileGet,
+  apiFilePut,
+  apiFileRaw,
+  apiFileRename,
+} from "./api-file";
 export { apiFileDiff, apiFileHistory } from "./api-history";
 export {
   apiAvatarProxy,

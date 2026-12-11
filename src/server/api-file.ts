@@ -1,5 +1,6 @@
 import { assertJsonObject } from "@/lib/utils";
 import { checkBodySize, isSafePath } from "./api-utils";
+import { isEmailPath } from "@/lib/filetypes";
 import {
   broadcastPageChanged,
   broadcastPageCreated,
@@ -19,6 +20,7 @@ import {
 } from "./filestore";
 import { getHeadSha, gitMoveAndCommit, gitRemoveAndCommit, gitStageAndCommit } from "./git";
 import { mkdir, rename } from "node:fs/promises";
+import { readFileBuffer } from "./runtime";
 import { removeFromIndex, updateInIndex } from "./search";
 import path from "node:path";
 import type { Config } from "./config";
@@ -64,6 +66,40 @@ async function apiFileGet(url: URL, config: Config): Promise<Response> {
   return Response.json({ content, path: filePath, sha });
 }
 
+// GET /api/file/raw?path=<path>
+//
+// The bytes as they sit in the repository. A viewer that has to decode the
+// file itself (an .eml keeping its own charsets) cannot work from the text
+// route, because reading a message as UTF-8 replaces the bytes the parts are
+// supposed to decode.
+async function apiFileRaw(url: URL, config: Config): Promise<Response> {
+  const filePath = decodeURIComponent(url.searchParams.get("path") ?? "");
+  if (!filePath) {
+    return Response.json({ error: "path required" }, { status: 400 });
+  }
+  if (!isSafePath(config.repoPath, filePath)) {
+    return new Response("Forbidden", { status: 403 });
+  }
+  // The text cache is also the set of paths this server serves, so asking it
+  // first keeps hidden files and ignored extensions out of the byte route too.
+  if (getFile(filePath) === undefined) {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+  let bytes: Buffer;
+  try {
+    bytes = await readFileBuffer(path.join(config.repoPath, filePath));
+  } catch {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": "application/octet-stream",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
+}
+
 // PUT /api/file?path=<path>   body: { content: string }
 async function apiFilePut(url: URL, req: Request, user: User, config: Config): Promise<Response> {
   if (!user.canEdit) {
@@ -76,6 +112,9 @@ async function apiFilePut(url: URL, req: Request, user: User, config: Config): P
   }
   if (!isSafePath(config.repoPath, filePath)) {
     return new Response("Forbidden", { status: 403 });
+  }
+  if (isEmailPath(filePath)) {
+    return Response.json({ error: "Email files are read-only" }, { status: 403 });
   }
 
   // Enforce the WebSocket edit lock: reject writes from users who don't hold it
@@ -160,6 +199,9 @@ async function apiFileCreate(req: Request, user: User, config: Config): Promise<
   }
   if (!isSafePath(config.repoPath, filePath)) {
     return new Response("Forbidden", { status: 403 });
+  }
+  if (isEmailPath(filePath)) {
+    return Response.json({ error: "Email files are read-only" }, { status: 403 });
   }
   if (getFile(filePath) !== undefined) {
     return Response.json({ error: "File already exists" }, { status: 409 });
@@ -247,6 +289,14 @@ async function apiFileRename(req: Request, user: User, config: Config): Promise<
   }
   if (!isSafePath(config.repoPath, from) || !isSafePath(config.repoPath, to)) {
     return new Response("Forbidden", { status: 403 });
+  }
+  // A rename that changes the extension would launder an email into an
+  // editable page, or the reverse. Pure moves keep both ends the same.
+  if (isEmailPath(from) !== isEmailPath(to)) {
+    return Response.json(
+      { error: "Email files cannot be renamed to or from another type" },
+      { status: 403 },
+    );
   }
   if (from === to) {
     return Response.json({ from, sha: undefined, to });
@@ -346,4 +396,4 @@ async function apiFileRename(req: Request, user: User, config: Config): Promise<
   return Response.json({ from, sha: moveResult.sha, to });
 }
 
-export { apiFileGet, apiFilePut, apiFileCreate, apiFileDelete, apiFileRename };
+export { apiFileCreate, apiFileDelete, apiFileGet, apiFilePut, apiFileRaw, apiFileRename };

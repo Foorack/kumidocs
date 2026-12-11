@@ -101,6 +101,7 @@ const pathExtension = (path: string): string => {
  * Defaults to:
  *   - 'doc' for Markdown files (including extensionless paths, which are treated as Markdown)
  *   - 'code' for known code file extensions
+ *   - 'email' for .eml files, which are always read-only
  *   - 'image' for known image file extensions
  *   - 'other' for everything else
  */
@@ -111,6 +112,9 @@ const extensionToType = (inputExt: string): FileType => {
   }
   if (IMAGE_TYPES.has(ext)) {
     return "image";
+  }
+  if (ext === ".eml") {
+    return "email";
   }
   if (ext === ".csv") {
     return "sheet";
@@ -130,4 +134,7 @@ const extensionToType = (inputExt: string): FileType => {
   return "other";
 };
 
-export { IMAGE_TYPES, MAGIC_BYTES, CODE_TYPES, pathExtension, extensionToType };
+/** True for an .eml file. Email files are always read-only, whatever the user may edit. */
+const isEmailPath = (filePath: string): boolean => pathExtension(filePath) === "eml";
+
+export { IMAGE_TYPES, MAGIC_BYTES, CODE_TYPES, pathExtension, extensionToType, isEmailPath };

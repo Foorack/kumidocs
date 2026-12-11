@@ -133,6 +133,19 @@ const searchPages = async (query: string): Promise<SearchResult[]> =>
 const getFile = async (path: string): Promise<FileGetResponse> =>
   request<FileGetResponse>(`/api/file?path=${encodeURIComponent(path)}`);
 
+/**
+ * The file's bytes, for a viewer that decodes the file itself. The text route
+ * cannot serve these: reading a message as UTF-8 replaces the bytes its parts
+ * are supposed to decode.
+ */
+const getFileBytes = async (path: string): Promise<Uint8Array> => {
+  const res = await fetch(`/api/file/raw?path=${encodeURIComponent(path)}`);
+  if (!res.ok) {
+    throw new ApiError(res.status);
+  }
+  return new Uint8Array(await res.arrayBuffer());
+};
+
 const putFile = async (path: string, content: string): Promise<FileSaveResponse> =>
   request<FileSaveResponse>(`/api/file?path=${encodeURIComponent(path)}`, {
     body: JSON.stringify({ content }),
@@ -216,6 +229,7 @@ export {
   duplicatePage,
   getBacklinks,
   getFile,
+  getFileBytes,
   getFileDiff,
   getFileHistory,
   getImages,

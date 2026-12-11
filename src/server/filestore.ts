@@ -108,7 +108,7 @@ async function scanDir(basePath: string, dirPath: string, ig: IgnoreChecker): Pr
           return;
         }
         // Only read text files; for others store empty string as marker
-        if (ext === ".md" || CODE_TYPES.has(ext) || ext === "") {
+        if (ext === ".md" || ext === ".eml" || CODE_TYPES.has(ext) || ext === "") {
           try {
             const content = await readTextFile(fullPath);
             fileCache.set(relPath, content);
