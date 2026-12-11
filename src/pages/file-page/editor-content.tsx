@@ -103,6 +103,9 @@ interface EditorContentProps {
   setMeta: Dispatch<SetStateAction<DocMeta>>;
   metaRef: RefObject<DocMeta>;
   title: string;
+  /** The sha of the load this page came from. A viewer that reads the file as
+   *  bytes has no text to compare, so this is its change signal. */
+  revision: string;
   pageViewerRef?: Ref<PageViewerHandle>;
 }
 
@@ -114,6 +117,7 @@ function buildEditorContent({
   resolvedContent,
   rawContent,
   rawExt,
+  revision,
   handleChange,
   handleSave,
   meta,
@@ -128,12 +132,12 @@ function buildEditorContent({
   const viewContent = resolvedContent ?? content;
   if (fileType === "email") {
     // The viewer fetches the message as bytes itself: an .eml keeps its own
-    // charsets, and this content has already been decoded as UTF-8. It passes
-    // that text along only as a revision, so a change made in the repository
-    // reloads the message here too.
+    // charsets, and this content has already been decoded as UTF-8. The sha of
+    // the load is the revision, so a change made in the repository reloads the
+    // message here too.
     return (
       <div className="h-full overflow-hidden">
-        <EmailViewer path={filePath} revision={rawContent} />
+        <EmailViewer path={filePath} revision={revision} />
       </div>
     );
   }
@@ -143,7 +147,7 @@ function buildEditorContent({
     // own viewer taking over the page.
     return (
       <div className="h-full overflow-hidden">
-        <PdfViewer path={filePath} revision={rawContent} />
+        <PdfViewer path={filePath} revision={revision} />
       </div>
     );
   }

@@ -29,10 +29,14 @@ import publicDir from "./public-dir";
 import apiEmojiSvg from "./api-emoji";
 
 // No 'unsafe-inline' or 'unsafe-eval' in script-src: the page ships no inline
-// script, so a missed sanitizer case cannot execute as script. 'wasm-unsafe-eval'
-// is narrower than either: it allows WebAssembly to compile, which the pdf.js
-// JPX and JBIG2 decoders need, and it does not allow JavaScript eval.
-const SPA_CSP = `default-src 'self'; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; font-src 'self' data:; connect-src 'self' ws: wss:`;
+// script, so a missed sanitizer case cannot execute as script.
+const SPA_CSP = `default-src 'self'; img-src 'self' https: http: data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self' data:; connect-src 'self' ws: wss:`;
+
+// The pdf.js parts live under pdf.<version>/ and the worker among them is the
+// only thing that compiles WebAssembly (the JPX, JBIG2 and ICC decoders). A
+// worker is not covered by the page's policy, so that allowance is given to
+// these files alone and the app keeps a script-src without it.
+const PDF_ASSET_CSP = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'`;
 
 async function serveSPA(req: Request): Promise<Response> {
   const rel = new URL(req.url).pathname.replace(/^\/+/u, "") || "index.html";
@@ -59,6 +63,9 @@ async function serveSPA(req: Request): Promise<Response> {
         : {
             "Cache-Control": "public, max-age=31536000, immutable",
           };
+    if (rel.startsWith("pdf.")) {
+      headers["Content-Security-Policy"] = PDF_ASSET_CSP;
+    }
     const mime = mimeTypeFromPath(filePath);
     if (mime !== undefined && headers["Content-Type"] === undefined) {
       headers["Content-Type"] = mime;

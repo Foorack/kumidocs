@@ -210,6 +210,13 @@ test.describe("rendering", () => {
     const wasm = await request.get(`${base}/wasm/openjpeg.wasm`);
     expect(wasm.status()).toBe(200);
     expect(wasm.headers()["content-type"]).toBe("application/wasm");
+
+    // The decoders compile WebAssembly, and a worker's own response is what
+    // carries that allowance. The page must not have it: that would let any
+    // script on the page compile wasm too.
+    expect(worker.headers()["content-security-policy"]).toContain("'wasm-unsafe-eval'");
+    const app = await request.get("/p/README");
+    expect(app.headers()["content-security-policy"]).not.toContain("wasm-unsafe-eval");
   });
 
   test("a page far from the viewport gives its pixels back", async ({ page }) => {
@@ -231,6 +238,31 @@ test.describe("rendering", () => {
     await first.scrollIntoViewIfNeeded();
     await expect
       .poll(async () => first.evaluate((canvas: HTMLCanvasElement) => canvas.width))
+      .toBeGreaterThan(0);
+  });
+
+  test("a page fills the pane instead of the browser's default canvas width", async ({ page }) => {
+    await page.goto("/p/files/report.pdf");
+    const main = page.getByRole("main");
+    const first = main.getByRole("img", { exact: true, name: "Page 1" });
+    // A canvas with no size of its own is 300x150, and a page that is laid out
+    // before the pane has been measured stays at the minimum width.
+    await expect
+      .poll(async () =>
+        first.evaluate((canvas: HTMLCanvasElement) => canvas.getBoundingClientRect().width),
+      )
+      .toBeGreaterThan(600);
+  });
+
+  test("a page just below the fold is drawn before it is scrolled to", async ({ page }) => {
+    await page.goto("/p/files/long.pdf");
+    const main = page.getByRole("main");
+    // The pages scroll inside their own pane, so the margin that says "draw
+    // this early" has to be measured against that pane. Measured against the
+    // window, a page one screen down is drawn only when it arrives.
+    const second = main.getByRole("img", { exact: true, name: "Page 2" });
+    await expect
+      .poll(async () => second.evaluate((canvas: HTMLCanvasElement) => canvas.width))
       .toBeGreaterThan(0);
   });
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Download } from "lucide-react";
+import { Download, Minus, Plus } from "lucide-react";
 import type { PDFDocumentLoadingTask, PDFDocumentProxy, RenderTask } from "pdfjs-dist";
 import { getFileBytes } from "@/lib/api";
 import { pdfAssetUrl } from "@/lib/pdf-assets";
@@ -17,6 +17,10 @@ const RENDER_MARGIN = "800px";
  *  Past that the canvas is released: at 900 CSS px and density 2 a page is
  *  about 18 MB, so a long document would otherwise hold gigabytes. */
 const KEEP_MARGIN = "2000px";
+/** Safari refuses a canvas above this many pixels (4096 squared) and paints
+ *  nothing at all, so a page zoomed past what that allows is drawn at a lower
+ *  density rather than dropped. */
+const MAX_CANVAS_PIXELS = 16_777_216;
 
 interface Loaded {
   doc: PDFDocumentProxy;
@@ -28,10 +32,16 @@ function PdfPage({
   doc,
   pageNumber,
   width,
+  root,
 }: {
   doc: PDFDocumentProxy;
   pageNumber: number;
   width: number;
+  /** The scrolling pane the pages live in, so the observers measure against it
+   *  rather than the browser window: a page scrolled out of the pane is out of
+   *  view, and the margins are wasted if they are measured against a window
+   *  that never moves. */
+  root: HTMLDivElement | undefined;
 }): JSX.Element {
   const holderRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -65,7 +75,7 @@ function PdfPage({
 
   useEffect(() => {
     const holder = holderRef.current;
-    if (holder === null) {
+    if (holder === null || root === undefined) {
       return undefined;
     }
     // Two margins: one says when to draw a page, the wider one when to let go
@@ -77,7 +87,7 @@ function PdfPage({
           setNear(entry.isIntersecting);
         }
       },
-      { rootMargin: RENDER_MARGIN },
+      { root, rootMargin: RENDER_MARGIN },
     );
     const keeper = new IntersectionObserver(
       (entries) => {
@@ -85,7 +95,7 @@ function PdfPage({
           setKept(entry.isIntersecting);
         }
       },
-      { rootMargin: KEEP_MARGIN },
+      { root, rootMargin: KEEP_MARGIN },
     );
     renderer.observe(holder);
     keeper.observe(holder);
@@ -93,7 +103,7 @@ function PdfPage({
       renderer.disconnect();
       keeper.disconnect();
     };
-  }, []);
+  }, [root]);
 
   useEffect(() => {
     const surface = canvasRef.current;
@@ -123,13 +133,15 @@ function PdfPage({
         const base = page.getViewport({ scale: 1 });
         // Render at physical pixels so the text is sharp on a high-density
         // screen, then size the element in CSS pixels. Beyond 2x the extra
-        // samples cost memory faster than they add detail.
-        const density = Math.min(window.devicePixelRatio || 1, 2);
+        // samples cost memory faster than they add detail, and past what the
+        // canvas can hold the density drops instead: a page at 300% on a wide
+        // window is 41 million pixels, which Safari will not paint.
+        const cssHeight = width * (base.height / base.width);
+        const room = Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, width * cssHeight));
+        const density = Math.max(0.25, Math.min(window.devicePixelRatio || 1, 2, room));
         const viewport = page.getViewport({ scale: (width / base.width) * density });
         canvas.width = Math.floor(viewport.width);
         canvas.height = Math.floor(viewport.height);
-        canvas.style.width = `${String(Math.round(width))}px`;
-        canvas.style.height = `${String(Math.round(width / (base.width / base.height)))}px`;
         task = page.render({ canvas, viewport });
         await task.promise;
         drawn.current = width;
@@ -144,13 +156,21 @@ function PdfPage({
     };
   }, [doc, pageNumber, width, near, kept]);
 
+  // The holder carries the page's width and shape from the first paint, so the
+  // scroll position does not jump when a page is drawn and the canvas never
+  // sizes itself to the browser's default 300 px.
   return (
     <div
       ref={holderRef}
-      className="mx-auto w-fit shadow-md"
-      style={{ aspectRatio: `1 / ${String(ratio)}` }}
+      className="mx-auto block shadow-md"
+      style={{ aspectRatio: `1 / ${String(ratio)}`, width: `${String(Math.round(width))}px` }}
     >
-      <canvas ref={canvasRef} aria-label={`Page ${String(pageNumber)}`} role="img" />
+      <canvas
+        ref={canvasRef}
+        className="block h-full w-full"
+        aria-label={`Page ${String(pageNumber)}`}
+        role="img"
+      />
     </div>
   );
 }
@@ -168,7 +188,7 @@ export default function PdfViewer({
   const [failed, setFailed] = useState(false);
   const [zoom, setZoom] = useState(1);
   const [width, setWidth] = useState(0);
-  const scrollRef = useRef<HTMLDivElement>(null);
+  const [pane, setPane] = useState<HTMLDivElement | undefined>();
   // Only the newest load may set state, so a slow fetch cannot replace the
   // document the reader has already moved on from.
   const loads = useRef(0);
@@ -224,22 +244,25 @@ export default function PdfViewer({
   }, [path, revision]);
 
   // The page width follows the pane, so a window resize re-fits the document
-  // instead of cropping it.
+  // instead of cropping it. The pane only exists once the document has loaded,
+  // so it is held as state rather than a ref: an effect on mount would run
+  // against the loading screen and never measure anything.
   useEffect(() => {
-    const element = scrollRef.current;
-    if (element === null) {
+    if (pane === undefined) {
       return undefined;
     }
-    const observer = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        setWidth(entry.contentRect.width);
-      }
-    });
-    observer.observe(element);
+    const measure = (): void => {
+      // The padding lives on the inner wrapper, not on the pane, so the pane's
+      // own width is the room a page may take without scrolling sideways.
+      setWidth(pane.clientWidth);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(pane);
     return (): void => {
       observer.disconnect();
     };
-  }, []);
+  }, [pane]);
 
   const download = useCallback((): void => {
     if (loaded === undefined) {
@@ -275,7 +298,7 @@ export default function PdfViewer({
 
   // Leave a margin either side, and stop the page growing into a wall of text
   // on a wide monitor.
-  const pageWidth = Math.max(240, Math.min(width - 64, 900)) * zoom;
+  const pageWidth = Math.max(160, Math.min(width, 900)) * zoom;
 
   return (
     <div className="flex h-full flex-col overflow-hidden bg-muted/40">
@@ -293,7 +316,7 @@ export default function PdfViewer({
               setZoom((current) => Math.max(MIN_ZOOM, current - ZOOM_STEP));
             }}
           >
-            <ChevronDown className="h-3.5 w-3.5" />
+            <Minus className="h-3.5 w-3.5" />
           </button>
           <span className="w-10 text-center tabular-nums text-muted-foreground">
             {String(Math.round(zoom * 100))}%
@@ -307,7 +330,7 @@ export default function PdfViewer({
               setZoom((current) => Math.min(MAX_ZOOM, current + ZOOM_STEP));
             }}
           >
-            <ChevronUp className="h-3.5 w-3.5" />
+            <Plus className="h-3.5 w-3.5" />
           </button>
         </div>
         <button
@@ -320,14 +343,20 @@ export default function PdfViewer({
         </button>
       </div>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto p-8">
-        <div className="flex flex-col gap-6">
+      <div
+        ref={(element) => {
+          setPane(element ?? undefined);
+        }}
+        className="min-h-0 flex-1 overflow-auto"
+      >
+        <div className="flex flex-col gap-6 p-8">
           {Array.from({ length: loaded.pageCount }, (_, index) => (
             <PdfPage
               key={String(index + 1)}
               doc={loaded.doc}
               pageNumber={index + 1}
               width={pageWidth}
+              root={pane}
             />
           ))}
         </div>
