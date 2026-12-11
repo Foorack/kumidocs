@@ -2,6 +2,12 @@
  * Reads an .eml file: just enough MIME to show a message the way a mail client
  * does. The raw message lives in git, so the parser never touches the network;
  * decoding is local and keeps the original text where it can.
+ *
+ * The message arrives as bytes, never as a string. Mail predates UTF-8 and is
+ * routinely 7bit, 8bit or in some other charset, so turning the file into text
+ * before parsing would replace bytes the parts below are supposed to decode
+ * themselves. The parser works on a binary string (one code unit per byte) so
+ * the structure splits cheaply while every byte stays exact.
  */
 
 interface EmailAttachment {
@@ -40,7 +46,24 @@ interface MimePart {
   raw: string;
 }
 
-const UTF8 = new TextEncoder();
+/** One code unit per byte, so a message can be split and searched as text. */
+function bytesToBinaryString(bytes: Uint8Array): string {
+  const CHUNK = 0x20_00;
+  let out = "";
+  for (let offset = 0; offset < bytes.length; offset += CHUNK) {
+    out += String.fromCodePoint(...bytes.subarray(offset, offset + CHUNK));
+  }
+  return out;
+}
+
+/** The inverse: a binary string back to the bytes it stands for. */
+function binaryStringToBytes(text: string): Uint8Array {
+  const bytes = new Uint8Array(text.length);
+  for (let index = 0; index < text.length; index += 1) {
+    bytes[index] = text.codePointAt(index) ?? 0;
+  }
+  return bytes;
+}
 
 /** RFC 2047 encoded word, e.g. =?UTF-8?B?SGVsbG8=?= */
 const ENCODED_WORD = /[=]\?(?<charset>[^?\s]+)\?(?<encoding>[BbQq])\?(?<text>[^?\s]*)\?=/gu;
@@ -216,7 +239,7 @@ function quotedPrintableToBytes(input: string): Uint8Array {
         continue;
       }
     }
-    bytes.push(...UTF8.encode(text[index] ?? ""));
+    bytes.push(text.codePointAt(index) ?? 0);
   }
   return new Uint8Array(bytes);
 }
@@ -228,7 +251,8 @@ function decodeTransfer(part: MimePart): Uint8Array {
   if (part.encoding === "quoted-printable") {
     return quotedPrintableToBytes(part.raw);
   }
-  return UTF8.encode(part.raw);
+  // 7bit and 8bit are the bytes as they sit in the file, one code unit each.
+  return binaryStringToBytes(part.raw);
 }
 
 function decodeText(bytes: Uint8Array, charset: string | undefined): string {
@@ -242,21 +266,100 @@ function decodeText(bytes: Uint8Array, charset: string | undefined): string {
   }
 }
 
+const BLANK = /^\s*$/u;
+
+function concatBytes(chunks: Uint8Array[]): Uint8Array {
+  const out = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+/** The bytes one encoded word stands for. */
+function wordBytes(text: string, encoding: string): Uint8Array {
+  if (encoding === "B") {
+    return base64ToBytes(text);
+  }
+  return quotedPrintableToBytes(text.replaceAll("_", " "));
+}
+
+/** One run of adjacent encoded words: the bytes they stand for, and its end. */
+interface EncodedRun {
+  bytes: Uint8Array;
+  charset: string;
+  end: number;
+  next: number;
+}
+
+function encodedRun(
+  value: string,
+  words: RegExpMatchArray[],
+  index: number,
+): EncodedRun | undefined {
+  const first = words[index];
+  if (first?.groups === undefined) {
+    return undefined;
+  }
+  const charset = first.groups.charset ?? "";
+  const encoding = (first.groups.encoding ?? "").toUpperCase();
+  const chunks = [wordBytes(first.groups.text ?? "", encoding)];
+  let end = (first.index ?? 0) + first[0].length;
+  let next = index + 1;
+  while (next < words.length) {
+    const candidate = words[next];
+    if (candidate?.groups === undefined) {
+      break;
+    }
+    // Anything but whitespace between two words ends the run.
+    if (!BLANK.test(value.slice(end, candidate.index ?? end))) {
+      break;
+    }
+    if ((candidate.groups.charset ?? "").toLowerCase() !== charset.toLowerCase()) {
+      break;
+    }
+    if ((candidate.groups.encoding ?? "").toUpperCase() !== encoding) {
+      break;
+    }
+    chunks.push(wordBytes(candidate.groups.text ?? "", encoding));
+    end = (candidate.index ?? end) + candidate[0].length;
+    next += 1;
+  }
+  return { bytes: concatBytes(chunks), charset, end, next };
+}
+
+/**
+ * Decode a header value, and decode adjacent encoded words as one run. The
+ * whitespace between them is not part of the message (RFC 2047 section 6.2),
+ * and a client that splits a multi-byte character across two words leaves each
+ * word holding half of it, so the run is decoded from its joined bytes rather
+ * than word by word.
+ */
 function decodeWords(value: string): string {
-  // Adjacent encoded words are one run of text; the whitespace between them is
-  // not part of the message (RFC 2047 section 6.2).
-  const joined = value.replaceAll(/\?=\s+=\?/gu, "?==?");
-  return joined.replaceAll(
-    ENCODED_WORD,
-    (match, charset: string, encoding: string, text: string) => {
-      const bytes =
-        encoding.toUpperCase() === "B"
-          ? base64ToBytes(text)
-          : quotedPrintableToBytes(text.replaceAll("_", " "));
-      const decoded = decodeText(bytes, charset);
-      return decoded === "" ? match : decoded;
-    },
-  );
+  const words = [...value.matchAll(ENCODED_WORD)];
+  if (words.length === 0) {
+    return value;
+  }
+  const out: string[] = [];
+  let cursor = 0;
+  let index = 0;
+  while (index < words.length) {
+    const run = encodedRun(value, words, index);
+    if (run === undefined) {
+      index += 1;
+      continue;
+    }
+    const start = words[index]?.index ?? 0;
+    out.push(value.slice(cursor, start));
+    const decoded = decodeText(run.bytes, run.charset);
+    out.push(decoded === "" ? value.slice(start, run.end) : decoded);
+    cursor = run.end;
+    index = run.next;
+  }
+  out.push(value.slice(cursor));
+  return out.join("");
 }
 
 function splitAddresses(value: string): string[] {
@@ -316,6 +419,10 @@ interface Collected {
   attachments: EmailAttachment[];
   html: string | undefined;
   inlineImages: Map<string, InlineImage>;
+  /** Inline parts that also carry a filename. Offered as attachments when the
+   *  body never points at them, so a photo with a Content-ID and no `cid:`
+   *  reference is still downloadable. */
+  spareInline: { attachment: EmailAttachment; contentId: string }[];
   text: string | undefined;
 }
 
@@ -343,13 +450,19 @@ function collect(part: MimePart, out: Collected): void {
   const filename = filenameOf(part);
   const data = decodeTransfer(part);
 
-  // A Content-ID on an image means the body points at it with `cid:`, so it
-  // belongs inline rather than in the attachment list.
+  // A Content-ID on an image means the body may point at it with `cid:`, so it
+  // belongs inline. It is only *not* an attachment if the body uses it: Gmail
+  // puts a Content-ID on ordinary photos too, and those would otherwise
+  // vanish from a message with no `cid:` reference at all.
   if (part.contentId !== undefined && part.contentType.startsWith("image/")) {
-    out.inlineImages.set(normaliseContentId(part.contentId), {
+    const contentId = normaliseContentId(part.contentId);
+    out.inlineImages.set(contentId, {
       contentType: part.contentType,
       data,
     });
+    if (filename !== undefined) {
+      out.spareInline.push({ attachment: toAttachment(part, filename, data), contentId });
+    }
     return;
   }
 
@@ -374,17 +487,33 @@ function collect(part: MimePart, out: Collected): void {
   }
 }
 
-function parseEmail(raw: string): ParsedEmail {
-  const root = parsePart(raw);
+/** Every Content-ID the body actually points at, normalised the same way. */
+function cidReferences(html: string): Set<string> {
+  const ids = new Set<string>();
+  for (const match of html.matchAll(/\bcid:(?<cid>[^"'\s>)]+)/giu)) {
+    ids.add(normaliseContentId(match.groups?.cid ?? ""));
+  }
+  return ids;
+}
+
+function parseEmail(bytes: Uint8Array): ParsedEmail {
+  const root = parsePart(bytesToBinaryString(bytes));
   const out: Collected = {
     attachments: [],
     html: undefined,
     inlineImages: new Map(),
+    spareInline: [],
     text: undefined,
   };
   collect(root, out);
+  const referenced = out.html === undefined ? new Set<string>() : cidReferences(out.html);
   return {
-    attachments: out.attachments,
+    attachments: [
+      ...out.attachments,
+      ...out.spareInline
+        .filter((entry) => !referenced.has(entry.contentId))
+        .map((entry) => entry.attachment),
+    ],
     cc: splitAddresses(root.headers.cc ?? ""),
     date: decodeWords(root.headers.date ?? ""),
     from: decodeWords(root.headers.from ?? ""),

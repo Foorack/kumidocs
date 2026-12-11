@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Paperclip } from "lucide-react";
 import type { EmailAttachment } from "@/lib/email";
 import { parseEmail, replaceCidUrls, sanitizeEmailHtml } from "@/lib/email";
+import { getFileBytes } from "@/lib/api";
 
 /**
  * View an .eml file the way a mail client does: the header block, the body in
@@ -77,17 +78,61 @@ function Field({ label, values }: { label: string; values: string[] }): JSX.Elem
   );
 }
 
-export default function EmailViewer({ value }: { value: string }): JSX.Element {
-  const email = useMemo(() => parseEmail(value), [value]);
+export default function EmailViewer({ path }: { path: string }): JSX.Element {
+  const [raw, setRaw] = useState<Uint8Array | undefined>();
+  const [failed, setFailed] = useState(false);
   const [remoteImages, setRemoteImages] = useState(false);
+  // Only the newest load may set state, so a slow fetch cannot replace the
+  // message the reader has already moved on from.
+  const loads = useRef(0);
+
+  // The message is fetched as bytes and parsed here, because only the file
+  // itself knows what charset each of its parts is in.
+  useEffect(() => {
+    const ticket = loads.current + 1;
+    loads.current = ticket;
+    setRaw(undefined);
+    setFailed(false);
+    setRemoteImages(false);
+    void (async (): Promise<void> => {
+      try {
+        const bytes = await getFileBytes(path);
+        if (loads.current === ticket) {
+          setRaw(bytes);
+        }
+      } catch {
+        if (loads.current === ticket) {
+          setFailed(true);
+        }
+      }
+    })();
+  }, [path]);
+
+  const email = useMemo(() => (raw === undefined ? undefined : parseEmail(raw)), [raw]);
 
   const body = useMemo(() => {
-    if (email.html === undefined) {
+    if (email?.html === undefined) {
       return undefined;
     }
     const html = sanitizeEmailHtml(replaceCidUrls(email.html, email.inlineImages));
     return bodyDocument(html, remoteImages);
   }, [email, remoteImages]);
+
+  if (failed) {
+    return (
+      <div className="flex h-full items-center justify-center px-6 text-sm text-muted-foreground">
+        This message could not be loaded.
+      </div>
+    );
+  }
+
+  if (email === undefined) {
+    return (
+      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+        Loading…
+      </div>
+    );
+  }
 
   const hasRemoteImages = email.html !== undefined && REMOTE_IMAGE.test(email.html);
 

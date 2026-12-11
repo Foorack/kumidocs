@@ -1,9 +1,19 @@
 import { describe, expect, it } from "bun:test";
+import type { ParsedEmail } from "@/lib/email";
 import { parseEmail, replaceCidUrls, sanitizeEmailHtml } from "@/lib/email";
 import { extensionToType, isEmailPath } from "@/lib/filetypes";
 
 function message(headers: string, body: string): string {
   return `${headers}\r\n\r\n${body}`;
+}
+
+/** A fixture as it would sit in a file: one byte per character. */
+function fileBytes(text: string): Uint8Array {
+  return Uint8Array.from(text, (character) => character.codePointAt(0) ?? 0);
+}
+
+function parse(raw: string): ParsedEmail {
+  return parseEmail(fileBytes(raw));
 }
 
 describe("parseEmail", () => {
@@ -19,7 +29,7 @@ describe("parseEmail", () => {
       ].join("\r\n"),
       "Hej\r\n",
     );
-    const email = parseEmail(raw);
+    const email = parse(raw);
     expect(email.subject).toBe("Hej där");
     expect(email.from).toBe("Jörn <jorn@example.com>");
     expect(email.to).toEqual(["a@example.com", '"B, b" <b@example.com>']);
@@ -29,7 +39,7 @@ describe("parseEmail", () => {
 
   it("unfolds a header split over two lines", () => {
     const raw = message("Subject: Hello\n World\nContent-Type: text/plain", "x");
-    expect(parseEmail(raw).subject).toBe("Hello World");
+    expect(parse(raw).subject).toBe("Hello World");
   });
 
   it("prefers the HTML part of a multipart/alternative message", () => {
@@ -45,7 +55,7 @@ describe("parseEmail", () => {
       "--B1--",
       "",
     ].join("\r\n");
-    const email = parseEmail(
+    const email = parse(
       message('Content-Type: multipart/alternative; boundary="B1"', body),
     );
     expect(email.html).toContain("<b>version</b>");
@@ -61,7 +71,7 @@ describe("parseEmail", () => {
       ].join("\r\n"),
       "Hej=20d=C3=A4r=0Arad 2",
     );
-    const email = parseEmail(raw);
+    const email = parse(raw);
     expect(email.text).toContain("Hej där");
     expect(email.text).toContain("rad 2");
   });
@@ -74,7 +84,7 @@ describe("parseEmail", () => {
       ].join("\r\n"),
       "caf=E9",
     );
-    expect(parseEmail(raw).text).toContain("café");
+    expect(parse(raw).text).toContain("café");
   });
 
   it("lists an attachment with its decoded size, not its encoded size", () => {
@@ -92,7 +102,7 @@ describe("parseEmail", () => {
       "--X--",
       "",
     ].join("\r\n");
-    const email = parseEmail(message("Content-Type: multipart/mixed; boundary=X", body));
+    const email = parse(message("Content-Type: multipart/mixed; boundary=X", body));
     expect(email.text).toBe("Body");
     expect(email.attachments).toHaveLength(1);
     const [attachment] = email.attachments;
@@ -115,7 +125,7 @@ describe("parseEmail", () => {
       "--X--",
       "",
     ].join("\r\n");
-    const email = parseEmail(message("Content-Type: multipart/mixed; boundary=X", body));
+    const email = parse(message("Content-Type: multipart/mixed; boundary=X", body));
     expect(email.attachments[0]?.filename).toBe("résumé.pdf");
   });
 
@@ -134,15 +144,57 @@ describe("parseEmail", () => {
       "--R--",
       "",
     ].join("\r\n");
-    const email = parseEmail(message('Content-Type: multipart/related; boundary="R"', body));
+    const email = parse(message('Content-Type: multipart/related; boundary="R"', body));
     expect(email.attachments).toEqual([]);
     expect(email.inlineImages.size).toBe(1);
     const html = replaceCidUrls(email.html ?? "", email.inlineImages);
     expect(html).toContain('src="data:image/png;base64,iVBORw0KGgo="');
   });
 
+  it("decodes an 8bit body by the charset it declares, not as UTF-8", () => {
+    const raw = message(
+      [
+        "Content-Type: text/plain; charset=iso-8859-1",
+        "Content-Transfer-Encoding: 8bit",
+      ].join("\r\n"),
+      "Le caf\u00E9 \u00E9tait plein.",
+    );
+    expect(parse(raw).text).toContain("Le café était plein.");
+  });
+
+  it("joins an encoded word that a client split inside a character", () => {
+    // 日本語のメール, split after the fourth byte so each word holds part of
+    // one character.
+    const raw = message(
+      "Subject: =?UTF-8?B?5pel5g==?= =?UTF-8?B?nKzoqp7jga7jg6Hjg7zjg6s=?=",
+      "",
+    );
+    expect(parse(raw).subject).toBe("日本語のメール");
+  });
+
+  it("offers a Content-ID image as an attachment when the body never uses it", () => {
+    const body = [
+      "--R",
+      "Content-Type: text/html; charset=utf-8",
+      "",
+      "<p>Look at the view</p>",
+      "--R",
+      "Content-Type: image/jpeg",
+      'Content-Disposition: inline; filename="view.jpg"',
+      "Content-ID: <photo1>",
+      "Content-Transfer-Encoding: base64",
+      "",
+      "/9j/4AAQSkZJRg==",
+      "--R--",
+      "",
+    ].join("\r\n");
+    const email = parse(message('Content-Type: multipart/related; boundary="R"', body));
+    expect(email.attachments.map((entry) => entry.filename)).toEqual(["view.jpg"]);
+    expect(email.inlineImages.size).toBe(1);
+  });
+
   it("returns an empty message instead of throwing on junk", () => {
-    const email = parseEmail("not a message at all");
+    const email = parse("not a message at all");
     expect(email.subject).toBe("");
     expect(email.html).toBeUndefined();
     expect(email.text).toBe("");

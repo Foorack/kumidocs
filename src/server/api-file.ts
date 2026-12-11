@@ -20,6 +20,7 @@ import {
 } from "./filestore";
 import { getHeadSha, gitMoveAndCommit, gitRemoveAndCommit, gitStageAndCommit } from "./git";
 import { mkdir, rename } from "node:fs/promises";
+import { readFileBuffer } from "./runtime";
 import { removeFromIndex, updateInIndex } from "./search";
 import path from "node:path";
 import type { Config } from "./config";
@@ -63,6 +64,40 @@ async function apiFileGet(url: URL, config: Config): Promise<Response> {
     return Response.json({ error: "Not a git repository" }, { status: 500 });
   }
   return Response.json({ content, path: filePath, sha });
+}
+
+// GET /api/file/raw?path=<path>
+//
+// The bytes as they sit in the repository. A viewer that has to decode the
+// file itself (an .eml keeping its own charsets) cannot work from the text
+// route, because reading a message as UTF-8 replaces the bytes the parts are
+// supposed to decode.
+async function apiFileRaw(url: URL, config: Config): Promise<Response> {
+  const filePath = decodeURIComponent(url.searchParams.get("path") ?? "");
+  if (!filePath) {
+    return Response.json({ error: "path required" }, { status: 400 });
+  }
+  if (!isSafePath(config.repoPath, filePath)) {
+    return new Response("Forbidden", { status: 403 });
+  }
+  // The text cache is also the set of paths this server serves, so asking it
+  // first keeps hidden files and ignored extensions out of the byte route too.
+  if (getFile(filePath) === undefined) {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+  let bytes: Buffer;
+  try {
+    bytes = await readFileBuffer(path.join(config.repoPath, filePath));
+  } catch {
+    return Response.json({ error: "Not found" }, { status: 404 });
+  }
+  return new Response(new Uint8Array(bytes), {
+    headers: {
+      "Cache-Control": "no-store",
+      "Content-Type": "application/octet-stream",
+      "X-Content-Type-Options": "nosniff",
+    },
+  });
 }
 
 // PUT /api/file?path=<path>   body: { content: string }
@@ -361,4 +396,4 @@ async function apiFileRename(req: Request, user: User, config: Config): Promise<
   return Response.json({ from, sha: moveResult.sha, to });
 }
 
-export { apiFileGet, apiFilePut, apiFileCreate, apiFileDelete, apiFileRename };
+export { apiFileCreate, apiFileDelete, apiFileGet, apiFilePut, apiFileRaw, apiFileRename };

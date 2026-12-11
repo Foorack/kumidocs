@@ -87,6 +87,7 @@ const SAVE_BADGE_TEXT: Record<SaveStatus, string> = {
 
 interface EditorContentProps {
   fileType: FileType;
+  filePath: string;
   editMode: boolean;
   content: string;
   /** Wiki-link-resolved markdown (view mode only). Falls back to `content` if undefined. */
@@ -106,6 +107,7 @@ interface EditorContentProps {
 
 function buildEditorContent({
   fileType,
+  filePath,
   editMode,
   content,
   resolvedContent,
@@ -124,11 +126,11 @@ function buildEditorContent({
   // Use wiki-link-resolved content in view mode when available
   const viewContent = resolvedContent ?? content;
   if (fileType === "email") {
-    // An email is a raw MIME message, so it is parsed from `rawContent`: the
-    // frontmatter split would be wrong for a body that starts with a rule.
+    // The viewer fetches the message as bytes itself: an .eml keeps its own
+    // charsets, and this content has already been decoded as UTF-8.
     return (
       <div className="h-full overflow-hidden">
-        <EmailViewer value={rawContent} />
+        <EmailViewer path={filePath} />
       </div>
     );
   }
