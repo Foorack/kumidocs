@@ -130,17 +130,62 @@ function parseParams(value: string): Record<string, string> {
   return params;
 }
 
+const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true });
+const LEGACY_TEXT = new TextDecoder("windows-1252");
+
+const PERCENT = /%(?<high>[0-9A-Fa-f]{2})/gu;
+
+/**
+ * The bytes a RFC 2231 percent-encoded stretch stands for. Each `%XX` is one
+ * byte, whatever its value: `%E9` is the single byte of a latin-1 `é` and the
+ * start of nothing, so the charset has to decode it afterwards rather than
+ * UTF-8 decoding the text here. Anything not escaped is its own UTF-8 bytes,
+ * and a malformed escape is kept as it reads.
+ */
+function percentBytes(value: string): Uint8Array {
+  const out: number[] = [];
+  const pushLiteral = (text: string): void => {
+    if (text !== "") {
+      out.push(...new TextEncoder().encode(text));
+    }
+  };
+  let last = 0;
+  for (const match of value.matchAll(PERCENT)) {
+    pushLiteral(value.slice(last, match.index));
+    out.push(Number.parseInt(match.groups?.high ?? "00", 16));
+    last = match.index + match[0].length;
+  }
+  pushLiteral(value.slice(last));
+  return Uint8Array.from(out);
+}
+
+/** Decode bytes RFC 2231 named a charset for, guessing when it names none or
+ *  names one this runtime does not know. */
+function decodeCharsetText(bytes: Uint8Array, charset: string | undefined): string {
+  const name = (charset ?? "").trim().toLowerCase();
+  if (name !== "") {
+    try {
+      return new TextDecoder(name).decode(bytes);
+    } catch {
+      // An unusable charset name falls through to the guess below.
+    }
+  }
+  try {
+    return STRICT_UTF8.decode(bytes);
+  } catch {
+    return LEGACY_TEXT.decode(bytes);
+  }
+}
+
 /** RFC 2231 extended parameter, e.g. `utf-8''r%C3%A9sum%C3%A9.pdf`. */
 function decodeExtendedValue(value: string): string {
   const match = /^(?<charset>[^']*)'[^']*'(?<value>.*)$/u.exec(value);
   if (match?.groups === undefined) {
-    return value;
+    // No charset section, so it is a client doing half the job. The escapes are
+    // still escapes, and the bytes still have to be decoded.
+    return decodeCharsetText(percentBytes(value), undefined);
   }
-  try {
-    return decodeURIComponent(match.groups.value ?? "");
-  } catch {
-    return match.groups.value ?? value;
-  }
+  return decodeCharsetText(percentBytes(match.groups.value ?? ""), match.groups.charset);
 }
 
 function splitHeadBody(raw: string): [string, string] {
@@ -268,9 +313,6 @@ function decodeText(bytes: Uint8Array, charset: string | undefined): string {
     return new TextDecoder().decode(bytes);
   }
 }
-
-const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true });
-const LEGACY_TEXT = new TextDecoder("windows-1252");
 
 /**
  * Decode a stretch of header text that carries no encoded words. RFC 2047 says
@@ -411,10 +453,13 @@ function splitAddresses(value: string): string[] {
 /**
  * RFC 2231 continuation, e.g. `filename*0*=utf-8''r%C3%A9; filename*1*=sum%C3%A9.pdf`.
  * Older clients split a long name over numbered segments, and only the first
- * one carries the charset and language.
+ * one carries the charset and language. A split can fall in the middle of a
+ * percent escape or of a multi-byte character, so the segments are joined as
+ * bytes and decoded once at the end.
  */
 function continuationName(params: Record<string, string>, base: string): string | undefined {
-  const segments: string[] = [];
+  const chunks: Uint8Array[] = [];
+  let charset: string | undefined;
   for (let index = 0; ; index += 1) {
     const key = `${base}*${String(index)}`;
     const encoded = params[`${key}*`];
@@ -422,18 +467,20 @@ function continuationName(params: Record<string, string>, base: string): string 
     if (encoded === undefined && literal === undefined) {
       break;
     }
-    if (encoded === undefined) {
-      segments.push(literal ?? "");
-      continue;
+    let value = encoded ?? literal ?? "";
+    if (index === 0 && encoded !== undefined) {
+      const match = /^(?<charset>[^']*)'[^']*'(?<rest>.*)$/u.exec(value);
+      if (match?.groups !== undefined) {
+        charset = match.groups.charset;
+        value = match.groups.rest ?? "";
+      }
     }
-    const value = index === 0 ? encoded.replace(/^[^']*'[^']*'/u, "") : encoded;
-    try {
-      segments.push(decodeURIComponent(value));
-    } catch {
-      segments.push(value);
-    }
+    chunks.push(encoded === undefined ? new TextEncoder().encode(value) : percentBytes(value));
   }
-  return segments.length === 0 ? undefined : segments.join("");
+  if (chunks.length === 0) {
+    return undefined;
+  }
+  return decodeCharsetText(concatBytes(chunks), charset);
 }
 
 function filenameOf(part: MimePart): string | undefined {
@@ -459,6 +506,23 @@ function defaultFilename(part: MimePart): string {
   }
   const subtype = part.contentType.split("/")[1];
   return subtype === undefined || subtype === "" ? "attachment" : `attachment.${subtype}`;
+}
+
+/**
+ * A name out of a message is not trusted as a path, as visible text, or as the
+ * extension it appears to have. Control characters go, so do the bidi controls
+ * and other invisible format characters, because `invoice\u202Efdp.exe` reads
+ * as `invoice…pdf` on the button while the file written is an `.exe`. Only the
+ * last path segment survives, and the cleaned name is the one shown and the one
+ * saved, never two versions of it.
+ */
+// oxlint-disable-next-line no-control-regex -- the control characters are the point of the set
+const UNPRINTABLE = /[\u0000-\u001F\u007F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFEFF]/gu;
+
+function cleanFilename(name: string): string {
+  const base = name.split(/[\\/]/u).pop() ?? "";
+  const trimmed = base.replaceAll(UNPRINTABLE, "").trim();
+  return trimmed === "" ? "attachment" : trimmed;
 }
 
 function normaliseContentId(value: string): string {
@@ -489,7 +553,7 @@ function toAttachment(
   return {
     contentType: part.contentType === "" ? "application/octet-stream" : part.contentType,
     data,
-    filename: filename ?? defaultFilename(part),
+    filename: cleanFilename(filename ?? defaultFilename(part)),
     size: data.length,
   };
 }

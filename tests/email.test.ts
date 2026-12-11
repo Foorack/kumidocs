@@ -16,6 +16,29 @@ function parse(raw: string): ParsedEmail {
   return parseEmail(fileBytes(raw));
 }
 
+/** A fixture whose non-ASCII text is really UTF-8 on the wire. */
+function parseUtf8(raw: string): ParsedEmail {
+  return parseEmail(new TextEncoder().encode(raw));
+}
+
+/** One attachment in a message, named by its disposition header. */
+function attachmentNamed(disposition: string): ParsedEmail {
+  const body = [
+    "--X",
+    "Content-Type: text/plain",
+    "",
+    "Body",
+    "--X",
+    "Content-Type: application/pdf",
+    `Content-Disposition: ${disposition}`,
+    "",
+    "x",
+    "--X--",
+    "",
+  ].join("\r\n");
+  return parseUtf8(message("Content-Type: multipart/mixed; boundary=X", body));
+}
+
 describe("parseEmail", () => {
   it("reads folded headers and decodes an encoded subject and sender", () => {
     const raw = message(
@@ -112,59 +135,44 @@ describe("parseEmail", () => {
   });
 
   it("reads an RFC 2231 filename", () => {
-    const body = [
-      "--X",
-      "Content-Type: text/plain",
-      "",
-      "Body",
-      "--X",
-      "Content-Type: application/pdf",
-      "Content-Disposition: attachment; filename*=utf-8''r%C3%A9sum%C3%A9.pdf",
-      "",
-      "x",
-      "--X--",
-      "",
-    ].join("\r\n");
-    const email = parse(message("Content-Type: multipart/mixed; boundary=X", body));
+    const email = attachmentNamed("attachment; filename*=utf-8''r%C3%A9sum%C3%A9.pdf");
     expect(email.attachments[0]?.filename).toBe("résumé.pdf");
   });
 
+  it("decodes a percent-encoded filename in the charset it names", () => {
+    const email = attachmentNamed("attachment; filename*=iso-8859-1''caf%E9.pdf");
+    expect(email.attachments[0]?.filename).toBe("café.pdf");
+  });
+
   it("joins a filename split over RFC 2231 continuation segments", () => {
-    const body = [
-      "--X",
-      "Content-Type: text/plain",
-      "",
-      "Body",
-      "--X",
-      "Content-Type: application/pdf",
-      "Content-Disposition: attachment;",
-      " filename*0*=utf-8''r%C3%A9sum%C3%A9-;",
-      " filename*1*=2026.pdf",
-      "",
-      "x",
-      "--X--",
-      "",
-    ].join("\r\n");
-    const email = parse(message("Content-Type: multipart/mixed; boundary=X", body));
+    const email = attachmentNamed(
+      "attachment; filename*0*=utf-8''r%C3%A9sum%C3%A9-; filename*1*=2026.pdf",
+    );
     expect(email.attachments[0]?.filename).toBe("résumé-2026.pdf");
   });
 
+  it("joins segments that split one character", () => {
+    const email = attachmentNamed(
+      "attachment; filename*0*=utf-8''r%C3; filename*1*=%A9sum%C3%A9.pdf",
+    );
+    expect(email.attachments[0]?.filename).toBe("résumé.pdf");
+  });
+
   it("joins continuation segments that are not percent-encoded", () => {
-    const body = [
-      "--X",
-      "Content-Type: text/plain",
-      "",
-      "Body",
-      "--X",
-      "Content-Type: application/pdf",
-      'Content-Disposition: attachment; filename*0="quarterly-"; filename*1="report.pdf"',
-      "",
-      "x",
-      "--X--",
-      "",
-    ].join("\r\n");
-    const email = parse(message("Content-Type: multipart/mixed; boundary=X", body));
+    const email = attachmentNamed(
+      'attachment; filename*0="quarterly-"; filename*1="report.pdf"',
+    );
     expect(email.attachments[0]?.filename).toBe("quarterly-report.pdf");
+  });
+
+  it("strips a bidi override that would disguise the extension", () => {
+    const email = attachmentNamed('attachment; filename="invoice\u202Efdp.exe"');
+    expect(email.attachments[0]?.filename).toBe("invoicefdp.exe");
+  });
+
+  it("keeps only the last segment of a filename that points somewhere else", () => {
+    const email = attachmentNamed('attachment; filename="../../etc/passwd"');
+    expect(email.attachments[0]?.filename).toBe("passwd");
   });
 
   it("keeps a cid image inline and points the body at it", () => {
