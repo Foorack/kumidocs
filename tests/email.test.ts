@@ -129,6 +129,44 @@ describe("parseEmail", () => {
     expect(email.attachments[0]?.filename).toBe("résumé.pdf");
   });
 
+  it("joins a filename split over RFC 2231 continuation segments", () => {
+    const body = [
+      "--X",
+      "Content-Type: text/plain",
+      "",
+      "Body",
+      "--X",
+      "Content-Type: application/pdf",
+      "Content-Disposition: attachment;",
+      " filename*0*=utf-8''r%C3%A9sum%C3%A9-;",
+      " filename*1*=2026.pdf",
+      "",
+      "x",
+      "--X--",
+      "",
+    ].join("\r\n");
+    const email = parse(message("Content-Type: multipart/mixed; boundary=X", body));
+    expect(email.attachments[0]?.filename).toBe("résumé-2026.pdf");
+  });
+
+  it("joins continuation segments that are not percent-encoded", () => {
+    const body = [
+      "--X",
+      "Content-Type: text/plain",
+      "",
+      "Body",
+      "--X",
+      "Content-Type: application/pdf",
+      'Content-Disposition: attachment; filename*0="quarterly-"; filename*1="report.pdf"',
+      "",
+      "x",
+      "--X--",
+      "",
+    ].join("\r\n");
+    const email = parse(message("Content-Type: multipart/mixed; boundary=X", body));
+    expect(email.attachments[0]?.filename).toBe("quarterly-report.pdf");
+  });
+
   it("keeps a cid image inline and points the body at it", () => {
     const body = [
       "--R",
@@ -239,6 +277,20 @@ describe("parseEmail", () => {
 });
 
 describe("sanitizeEmailHtml", () => {
+  it("drops frames, plugins and forms as well as scripts", () => {
+    const html = [
+      '<iframe src="https://example.com/x"></iframe>',
+      '<object data="https://example.com/y"></object>',
+      '<embed src="https://example.com/z">',
+      '<form action="https://example.com/post"><input name="a">Keep me</form>',
+    ].join("\n");
+    const cleaned = sanitizeEmailHtml(html);
+    for (const tag of ["<iframe", "<object", "<embed", "<form"]) {
+      expect(cleaned).not.toContain(tag);
+    }
+    expect(cleaned).toContain("Keep me");
+  });
+
   it("drops scripts, event handlers, a base tag and javascript: links", () => {
     const html = [
       "<script>alert(1)</script>",

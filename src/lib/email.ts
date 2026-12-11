@@ -252,6 +252,9 @@ function decodeTransfer(part: MimePart): Uint8Array {
     return quotedPrintableToBytes(part.raw);
   }
   // 7bit and 8bit are the bytes as they sit in the file, one code unit each.
+  // The structure pass normalises CRLF to LF, so a line ending inside a part
+  // arrives as LF. That is harmless for text, and mail carrying binary data
+  // has to use base64 or quoted-printable anyway.
   return binaryStringToBytes(part.raw);
 }
 
@@ -405,7 +408,40 @@ function splitAddresses(value: string): string[] {
     .filter((address) => address !== "");
 }
 
+/**
+ * RFC 2231 continuation, e.g. `filename*0*=utf-8''r%C3%A9; filename*1*=sum%C3%A9.pdf`.
+ * Older clients split a long name over numbered segments, and only the first
+ * one carries the charset and language.
+ */
+function continuationName(params: Record<string, string>, base: string): string | undefined {
+  const segments: string[] = [];
+  for (let index = 0; ; index += 1) {
+    const key = `${base}*${String(index)}`;
+    const encoded = params[`${key}*`];
+    const literal = params[key];
+    if (encoded === undefined && literal === undefined) {
+      break;
+    }
+    if (encoded === undefined) {
+      segments.push(literal ?? "");
+      continue;
+    }
+    const value = index === 0 ? encoded.replace(/^[^']*'[^']*'/u, "") : encoded;
+    try {
+      segments.push(decodeURIComponent(value));
+    } catch {
+      segments.push(value);
+    }
+  }
+  return segments.length === 0 ? undefined : segments.join("");
+}
+
 function filenameOf(part: MimePart): string | undefined {
+  const continued =
+    continuationName(part.dispositionParams, "filename") ?? continuationName(part.params, "name");
+  if (continued !== undefined) {
+    return continued;
+  }
   const extended = part.dispositionParams["filename*"] ?? part.params["filename*"];
   if (extended !== undefined) {
     return decodeExtendedValue(extended);
@@ -588,6 +624,15 @@ function sanitizeEmailHtml(html: string): string {
   return html
     .replaceAll(/<script\b[^>]*>[\s\S]*?<\/script\s*>/giu, "")
     .replaceAll(/<script\b[^>]*\/?>/giu, "")
+    // Frames, plugins and forms are blocked by the frame's policy too. Removing
+    // them here means a mail cannot depend on that policy being applied right.
+    .replaceAll(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/giu, "")
+    .replaceAll(/<iframe\b[^>]*\/?>/giu, "")
+    .replaceAll(/<object\b[^>]*>[\s\S]*?<\/object\s*>/giu, "")
+    .replaceAll(/<object\b[^>]*\/?>/giu, "")
+    .replaceAll(/<embed\b[^>]*\/?>/giu, "")
+    // The tags go, not what a person would see inside them.
+    .replaceAll(/<\/?form\b[^>]*>/giu, "")
     .replaceAll(/<base\b[^>]*>/giu, "")
     .replaceAll(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh[^>]*>/giu, "")
     .replaceAll(/(?<prefix>\shref\s*=\s*["'])javascript:[^"']*/giu, "$<prefix>#")
