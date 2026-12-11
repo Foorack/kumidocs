@@ -165,6 +165,54 @@ test.describe("rendering", () => {
     expect(rename.status()).toBe(403);
   });
 
+  test("a PDF renders as pages, with zoom and a download", async ({ page }) => {
+    await page.goto("/p/files/report.pdf");
+    const main = page.getByRole("main");
+    await expect(main.getByText("2 pages")).toBeVisible();
+
+    const first = main.getByRole("img", { name: "Page 1" });
+    await expect(first).toBeVisible();
+    // The canvas is only a page once pdf.js has painted it.
+    await expect
+      .poll(async () => first.evaluate((canvas: HTMLCanvasElement) => canvas.width))
+      .toBeGreaterThan(0);
+
+    await main.getByRole("button", { name: "Zoom in" }).click();
+    await expect(main.getByText("125%")).toBeVisible();
+    await expect(main.getByRole("button", { name: "Download" })).toBeVisible();
+  });
+
+  test("a PDF is read-only even for an editor", async ({ page, request }) => {
+    await page.goto("/p/files/report.pdf");
+    await expect(page.getByRole("heading", { name: "report.pdf" })).toBeVisible();
+    await expect(page.getByRole("button", { exact: true, name: "Edit" })).toHaveCount(0);
+
+    const put = await request.put("/api/file?path=files/report.pdf", {
+      data: { content: "changed" },
+    });
+    expect(put.status()).toBe(403);
+
+    const post = await request.post("/api/file", {
+      data: { content: "x", path: "files/other.pdf" },
+    });
+    expect(post.status()).toBe(403);
+
+    const rename = await request.post("/api/file/rename", {
+      data: { from: "files/report.pdf", to: "files/report.md" },
+    });
+    expect(rename.status()).toBe(403);
+
+    // The bytes reach the viewer untouched, so pdf.js can parse them.
+    const raw = await request.get("/api/file/raw?path=files/report.pdf");
+    expect(raw.status()).toBe(200);
+    expect(raw.headers()["content-type"]).toBe("application/octet-stream");
+    expect(
+      Buffer.from(await raw.body())
+        .subarray(0, 5)
+        .toString("latin1"),
+    ).toBe("%PDF-");
+  });
+
   test("the image library lists repo images", async ({ page }) => {
     await page.goto("/i");
     const main = page.getByRole("main");

@@ -23,6 +23,7 @@ KumiDocs runs on Bun only. The server, the build, the unit tests and the browser
 - **Slide decks**: set `slides: true` in frontmatter; scroll, paginate, spotlight, fullscreen
 - **Code files**: syntax highlighting via CodeMirror with language auto-detection
 - **Email files**: `.eml` messages render headers, HTML or text body and attachments, always read-only
+- **PDF files**: `.pdf` documents open as pages, with zoom and a download, always read-only
 - **Full-text search**: fuzzy, Ctrl+K palette
 - **Real-time presence**: edit lock, viewer avatars, live reload via WebSocket
 - **Image library**: drag-and-drop upload, usage tracking, safe delete

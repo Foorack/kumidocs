@@ -154,9 +154,9 @@ function useFilePage(): UseFilePageReturn {
     if (user?.canEdit !== true) {
       return;
     }
-    // Email files are read-only on the server too; this only stops the UI
-    // from opening an editor that could never save.
-    if (fileType === "email") {
+    // A message and a document are read-only on the server too; this only
+    // stops the UI from opening an editor that could never save.
+    if (fileType === "email" || fileType === "pdf") {
       return;
     }
     if (editLocked && editLocked.id !== user.id) {

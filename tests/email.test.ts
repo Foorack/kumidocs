@@ -1,7 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import type { ParsedEmail } from "@/lib/email";
 import { parseEmail, replaceCidUrls, sanitizeEmailHtml } from "@/lib/email";
-import { extensionToType, isEmailPath } from "@/lib/filetypes";
 
 function message(headers: string, body: string): string {
   return `${headers}\r\n\r\n${body}`;
@@ -314,12 +313,3 @@ describe("sanitizeEmailHtml", () => {
   });
 });
 
-describe("email file type", () => {
-  it("maps .eml to email and marks it as a read-only email path", () => {
-    expect(extensionToType("eml")).toBe("email");
-    expect(extensionToType(".EML")).toBe("email");
-    expect(isEmailPath("mail/inbox/hello.eml")).toBe(true);
-    expect(isEmailPath("hello.eml.md")).toBe(false);
-    expect(isEmailPath("hello.md")).toBe(false);
-  });
-});

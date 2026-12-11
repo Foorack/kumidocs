@@ -102,6 +102,7 @@ const pathExtension = (path: string): string => {
  *   - 'doc' for Markdown files (including extensionless paths, which are treated as Markdown)
  *   - 'code' for known code file extensions
  *   - 'email' for .eml files, which are always read-only
+ *   - 'pdf' for .pdf files, which are rendered by their own viewer
  *   - 'image' for known image file extensions
  *   - 'other' for everything else
  */
@@ -115,6 +116,9 @@ const extensionToType = (inputExt: string): FileType => {
   }
   if (ext === ".eml") {
     return "email";
+  }
+  if (ext === ".pdf") {
+    return "pdf";
   }
   if (ext === ".csv") {
     return "sheet";
@@ -134,7 +138,22 @@ const extensionToType = (inputExt: string): FileType => {
   return "other";
 };
 
-/** True for an .eml file. Email files are always read-only, whatever the user may edit. */
-const isEmailPath = (filePath: string): boolean => pathExtension(filePath) === "eml";
+/**
+ * Extensions the editor never opens. A message and a document are each served
+ * to their own viewer as the bytes on disk, and the API refuses to write,
+ * create, or rename one into something editable.
+ */
+const READ_ONLY_EXTENSIONS = new Set(["eml", "pdf"]);
 
-export { IMAGE_TYPES, MAGIC_BYTES, CODE_TYPES, pathExtension, extensionToType, isEmailPath };
+const isReadOnlyPath = (filePath: string): boolean =>
+  READ_ONLY_EXTENSIONS.has(pathExtension(filePath));
+
+export {
+  IMAGE_TYPES,
+  MAGIC_BYTES,
+  CODE_TYPES,
+  READ_ONLY_EXTENSIONS,
+  pathExtension,
+  extensionToType,
+  isReadOnlyPath,
+};

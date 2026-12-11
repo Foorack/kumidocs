@@ -67,10 +67,23 @@ if (!frontendResult.success) {
   process.exit(1);
 }
 
+// pdf.js parses in a worker, which the browser fetches as its own module
+// rather than as part of the bundle, so it is copied in beside the rest. The
+// name carries the pdf.js version, so it can be cached for good and a newer
+// pdf.js cannot be paired with an older worker.
+// oxlint-disable-next-line typescript/no-unsafe-assignment
+const pdfjsPkg: { version: string } = JSON.parse(
+  await Bun.file(join(root, "node_modules/pdfjs-dist/package.json")).text(),
+);
+await Bun.write(
+  join(publicDir, `pdf.worker.${pdfjsPkg.version}.mjs`),
+  Bun.file(join(root, "node_modules/pdfjs-dist/build/pdf.worker.min.mjs")),
+);
+
 // Precompress scripts and styles. The server sends the .gz copy to clients
 // that accept gzip, which is about a third of the size.
 for (const name of await readdir(publicDir)) {
-  if (name.endsWith(".js") || name.endsWith(".css")) {
+  if (name.endsWith(".js") || name.endsWith(".css") || name.endsWith(".mjs")) {
     const file = join(publicDir, name);
     await Bun.write(`${file}.gz`, Bun.gzipSync(await Bun.file(file).bytes(), { level: 9 }));
   }

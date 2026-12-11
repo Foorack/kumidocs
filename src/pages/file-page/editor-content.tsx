@@ -18,6 +18,7 @@ import type { PageTemplateMap } from "@/lib/page";
 import { resolvePageTemplate } from "@/lib/page";
 import PageViewer from "@/components/viewer/page-viewer";
 import type { PageViewerHandle } from "@/components/viewer/page-viewer";
+import PdfViewer from "@/components/viewer/pdf-viewer";
 
 // Derived-value helpers
 
@@ -133,6 +134,16 @@ function buildEditorContent({
     return (
       <div className="h-full overflow-hidden">
         <EmailViewer path={filePath} revision={rawContent} />
+      </div>
+    );
+  }
+  if (fileType === "pdf") {
+    // A PDF is fetched as bytes and drawn here, in pages rather than as one
+    // long iframe image, so it can be zoomed and scrolled without the browser's
+    // own viewer taking over the page.
+    return (
+      <div className="h-full overflow-hidden">
+        <PdfViewer path={filePath} revision={rawContent} />
       </div>
     );
   }
