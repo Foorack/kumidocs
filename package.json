@@ -76,7 +76,7 @@
 		"rehype-harden": "1.1.8",
 		"sonner": "2.0.8",
 		"streamdown": "2.7.1",
-		"tailwind-merge": "3.7.0",
+		"tailwind-merge": "3.7.3",
 		"ws": "8.22.0"
 	},
 	"devDependencies": {
