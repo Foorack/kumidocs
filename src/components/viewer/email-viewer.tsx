@@ -52,13 +52,30 @@ function formatSize(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+/** A filename from a message is not trusted as a path or as clean text. */
+function safeFilename(name: string): string {
+  const base = name.split(/[\\/]/u).pop() ?? "";
+  // Control characters have no place in a filename. Splitting on code points
+  // keeps any non-ASCII name whole rather than breaking it apart.
+  let cleaned = "";
+  for (const character of base) {
+    const code = character.codePointAt(0) ?? 0;
+    // 31 is the last control character, 127 is delete.
+    if (code > 31 && code !== 127) {
+      cleaned += character;
+    }
+  }
+  const trimmed = cleaned.trim();
+  return trimmed === "" ? "attachment" : trimmed;
+}
+
 function downloadAttachment(attachment: EmailAttachment): void {
   const blob = new Blob([new Uint8Array(attachment.data)], {
     type: attachment.contentType,
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
-  link.download = attachment.filename;
+  link.download = safeFilename(attachment.filename);
   link.href = url;
   link.click();
   setTimeout(() => {

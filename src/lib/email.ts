@@ -621,24 +621,26 @@ function replaceCidUrls(html: string, images: Map<string, InlineImage>): string 
  * not the only thing standing between a Word-generated mail and the page.
  */
 function sanitizeEmailHtml(html: string): string {
-  return html
-    .replaceAll(/<script\b[^>]*>[\s\S]*?<\/script\s*>/giu, "")
-    .replaceAll(/<script\b[^>]*\/?>/giu, "")
-    // Frames, plugins and forms are blocked by the frame's policy too. Removing
-    // them here means a mail cannot depend on that policy being applied right.
-    .replaceAll(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/giu, "")
-    .replaceAll(/<iframe\b[^>]*\/?>/giu, "")
-    .replaceAll(/<object\b[^>]*>[\s\S]*?<\/object\s*>/giu, "")
-    .replaceAll(/<object\b[^>]*\/?>/giu, "")
-    .replaceAll(/<embed\b[^>]*\/?>/giu, "")
-    // The tags go, not what a person would see inside them.
-    .replaceAll(/<\/?form\b[^>]*>/giu, "")
-    .replaceAll(/<base\b[^>]*>/giu, "")
-    .replaceAll(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh[^>]*>/giu, "")
-    .replaceAll(/(?<prefix>\shref\s*=\s*["'])javascript:[^"']*/giu, "$<prefix>#")
-    .replaceAll(/\son[a-z]+\s*=\s*"[^"]*"/giu, "")
-    .replaceAll(/\son[a-z]+\s*=\s*'[^']*'/giu, "")
-    .replaceAll(/\son[a-z]+\s*=\s*[^\s>]+/giu, "");
+  return (
+    html
+      .replaceAll(/<script\b[^>]*>[\s\S]*?<\/script\s*>/giu, "")
+      .replaceAll(/<script\b[^>]*\/?>/giu, "")
+      // Frames, plugins and forms are blocked by the frame's policy too. Removing
+      // them here means a mail cannot depend on that policy being applied right.
+      .replaceAll(/<iframe\b[^>]*>[\s\S]*?<\/iframe\s*>/giu, "")
+      .replaceAll(/<iframe\b[^>]*\/?>/giu, "")
+      .replaceAll(/<object\b[^>]*>[\s\S]*?<\/object\s*>/giu, "")
+      .replaceAll(/<object\b[^>]*\/?>/giu, "")
+      .replaceAll(/<embed\b[^>]*\/?>/giu, "")
+      // The tags go, not what a person would see inside them.
+      .replaceAll(/<\/?form\b[^>]*>/giu, "")
+      .replaceAll(/<base\b[^>]*>/giu, "")
+      .replaceAll(/<meta\b[^>]*http-equiv\s*=\s*["']?refresh[^>]*>/giu, "")
+      .replaceAll(/(?<prefix>\shref\s*=\s*["'])javascript:[^"']*/giu, "$<prefix>#")
+      .replaceAll(/\son[a-z]+\s*=\s*"[^"]*"/giu, "")
+      .replaceAll(/\son[a-z]+\s*=\s*'[^']*'/giu, "")
+      .replaceAll(/\son[a-z]+\s*=\s*[^\s>]+/giu, "")
+  );
 }
 
 export type { EmailAttachment, InlineImage, ParsedEmail };
