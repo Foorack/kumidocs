@@ -99,6 +99,7 @@
 		"typescript": "7.0.2"
 	},
 	"overrides": {
-		"shiki": "4.5.0"
+		"shiki": "4.5.0",
+		"@napi-rs/canvas": "file:stubs/napi-canvas"
 	}
 }
