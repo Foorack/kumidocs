@@ -36,6 +36,22 @@ test.describe("rendering", () => {
     expect(pseudo).toEqual(["none", "none"]);
   });
 
+  test("a formula shows once and uses the KaTeX fonts", async ({ page }) => {
+    await page.goto("/p/math");
+    const formula = page.getByRole("main").locator(".katex").first();
+    // The MathML copy is for screen readers. The stylesheet clips it to a pixel.
+    await expect(formula.locator(".katex-mathml")).toHaveCSS("position", "absolute");
+    await expect
+      .poll(async () =>
+        page.evaluate(() =>
+          [...document.fonts].some(
+            (font) => font.family.includes("KaTeX_Math") && font.status === "loaded",
+          ),
+        ),
+      )
+      .toBe(true);
+  });
+
   test("a slide deck renders every slide with page numbers", async ({ page }) => {
     await page.goto("/p/deck");
     const main = page.getByRole("main");

@@ -4,6 +4,10 @@ import "khroma";
 // Named import to force Bun to trace khroma's re-export chain.
 // oxlint-disable-next-line @typescript-eslint/no-unused-vars, import/no-duplicates
 import "./index.css";
+// KaTeX prints every formula twice, as MathML for screen readers and as HTML for
+// the eye. Its stylesheet hides the first and lays out the second.
+// oxlint-disable-next-line import/no-unassigned-import
+import "katex/dist/katex.min.css";
 import App from "./app";
 import { StrictMode } from "react";
 import { adjust as _khromaAdjust } from "khroma";

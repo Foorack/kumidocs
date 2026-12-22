@@ -30,6 +30,26 @@ const publicDir = join(distDir, "public");
 const pkg: { version: string } = JSON.parse(await Bun.file(join(root, "package.json")).text());
 const appVersion = pkg.version;
 
+// Bun inlines every font a stylesheet names. KaTeX names 60, which would add
+// 1.4 MB to the first page load, so its fonts stay separate files and the
+// browser fetches the few a formula uses. The directory carries the version
+// because the server lets clients cache these files for good.
+const katexDir = join(root, "node_modules/katex");
+// oxlint-disable-next-line typescript/no-unsafe-assignment
+const katexPkg: { version: string } = JSON.parse(
+  await Bun.file(join(katexDir, "package.json")).text(),
+);
+const katexFontDir = `katex.${katexPkg.version}`;
+const katexFontPlugin: Bun.BunPlugin = {
+  name: "katex-fonts",
+  setup(build) {
+    build.onResolve({ filter: /KaTeX_[^/]+\.(?:woff2?|ttf)$/u }, ({ path }) => ({
+      external: true,
+      path: `/${katexFontDir}/${path.slice(path.lastIndexOf("/") + 1)}`,
+    }));
+  },
+};
+
 const t0 = performance.now();
 console.log(`Building KumiDocs v${appVersion}...`);
 
@@ -50,7 +70,7 @@ const frontendResult = await Bun.build({
   entrypoints: [join(root, "src/index.html")],
   minify: true,
   outdir: publicDir,
-  plugins: [tailwindPlugin],
+  plugins: [tailwindPlugin, katexFontPlugin],
   // Emit dynamic import() targets as separate chunks. Without this every
   // Shiki language grammar and Mermaid diagram type is inlined into the
   // entry chunk, which made it about 16 MB.
@@ -86,6 +106,14 @@ await Bun.write(
 );
 for (const name of ["cmaps", "standard_fonts", "wasm", "iccs"]) {
   await cp(join(pdfSource, name), join(pdfTarget, name), { recursive: true });
+}
+
+// Only WOFF2: every browser the app supports picks it over the WOFF and TTF
+// copies the stylesheet lists as fallbacks.
+for (const name of await readdir(join(katexDir, "dist/fonts"))) {
+  if (name.endsWith(".woff2")) {
+    await Bun.write(join(publicDir, katexFontDir, name), Bun.file(join(katexDir, "dist/fonts", name)));
+  }
 }
 
 // Precompress scripts and styles, here and in the pdf.js directory. The server

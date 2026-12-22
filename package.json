@@ -76,6 +76,7 @@
 		"html2canvas-pro": "2.6.6",
 		"ignore": "7.0.13",
 		"jspdf": "4.2.1",
+		"katex": "0.19.1",
 		"khroma": "2.1.0",
 		"linkedom": "0.18.15",
 		"lucide-react": "1.60.0",
