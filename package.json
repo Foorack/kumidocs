@@ -43,7 +43,7 @@
 		"test:e2e": "bunx --bun playwright test"
 	},
 	"dependencies": {
-		"@iconify-json/devicon": "1.2.71",
+		"@iconify-json/devicon": "1.2.89",
 		"@iconify-json/flag": "1.2.16",
 		"@iconify-json/fluent-color": "1.2.21",
 		"@iconify-json/glyphs-poly": "1.2.0",
