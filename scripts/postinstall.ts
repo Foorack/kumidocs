@@ -18,6 +18,11 @@
  *
  * The production build (scripts/build.ts -> Bun.build()) does NOT need this
  * patch: Bun.build() traces exports correctly.
+ *
+ * It runs from the "prepare" script, not "postinstall". The published package
+ * has no scripts/ folder, so a postinstall hook would fail for anyone whose
+ * package manager runs lifecycle scripts. "prepare" runs in a checkout and when
+ * packing, never on an install from the registry.
  */
 
 import { join } from "node:path";
