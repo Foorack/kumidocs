@@ -155,6 +155,7 @@ Edit the config file and set the \`cache_dir\` option.
     "--MIX--",
     "",
   ].join("\r\n"),
+  "math.md": "# Formula Page\n\n$$\n\\frac{x^2}{y}\n$$\n",
   "notes.md": `# Notes
 
 A page with rich content.
