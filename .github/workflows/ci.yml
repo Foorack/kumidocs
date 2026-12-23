@@ -14,17 +14,21 @@ concurrency:
     group: ci-${{ github.workflow }}-${{ github.ref }}
     cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# The checks run as three jobs side by side, so a slow end-to-end run no longer
+# holds up the lint result and a red run names the part that broke. Every job
+# sets up its own toolchain and installs the dependencies, since a job cannot
+# borrow another job's runner.
 jobs:
-    checks:
+    static:
+        name: Static checks
         runs-on: ubuntu-latest
-        timeout-minutes: 15
+        timeout-minutes: 10
         env:
             FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
         steps:
             - uses: actions/checkout@v4
 
-            # The Playwright test runner runs on Node.
             - uses: actions/setup-node@v7
               with:
                   node-version: '24'
@@ -48,8 +52,53 @@ jobs:
             - name: Check generated email styles
               run: bun run email-styles --check
 
+    unit:
+        name: Unit tests
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        env:
+            FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+        steps:
+            - uses: actions/checkout@v4
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version-file: .bun-version
+
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+
             - name: Unit tests
               run: bun test
+
+    # The end-to-end tests start the built app, so the build stays in this job
+    # rather than in one of its own.
+    e2e:
+        name: Build and end-to-end tests
+        runs-on: ubuntu-latest
+        timeout-minutes: 15
+        env:
+            FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+        steps:
+            - uses: actions/checkout@v4
+
+            # The Playwright test runner runs on Node.
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: '24'
+
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version-file: .bun-version
+
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
 
             - name: Build
               run: bun run build
