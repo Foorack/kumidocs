@@ -166,3 +166,21 @@ jobs:
                   exit-code: 1
                   severity: HIGH,CRITICAL
                   ignore-unfixed: true
+
+            # The blocking scan above hides anything below HIGH, so this prints
+            # the MEDIUM and LOW findings to the log where they can be read
+            # without gating a release. exit-code 0 keeps it non-blocking, and
+            # always() makes it run even when the scan above failed the job.
+            - name: Trivy MEDIUM and LOW report
+              if: always()
+              uses: aquasecurity/trivy-action@v0.36.0
+              env:
+                  TRIVY_INCLUDE_DEV_DEPS: "true"
+              with:
+                  scan-type: fs
+                  scan-ref: .
+                  scanners: vuln
+                  format: table
+                  exit-code: 0
+                  severity: MEDIUM,LOW
+                  ignore-unfixed: false
