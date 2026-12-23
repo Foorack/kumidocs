@@ -82,19 +82,27 @@ jobs:
     # Runtime dependencies ship to npm users, so a HIGH or CRITICAL
     # vulnerability in the tree fails this job and with it the publish, since
     # publish.yml calls this workflow before releasing.
-    # Trivy's Bun analyzer reads bun.lock, so a filesystem scan covers the
-    # whole dependency tree.
+    # Trivy reads bun.lock and skips devDependencies by default, so the scan
+    # covers the production tree that actually ships.
     security:
+        name: Vulnerability scan
         runs-on: ubuntu-latest
         timeout-minutes: 10
+        env:
+            FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
         steps:
             - uses: actions/checkout@v4
 
+            # Vulnerabilities only. misconfig reads IaC files, which this repo
+            # has none of, and GitHub already scans public repos for committed
+            # secrets.
             - name: Trivy vulnerability scan
               uses: aquasecurity/trivy-action@v0.36.0
               with:
                   scan-type: fs
                   scan-ref: .
+                  scanners: vuln
                   format: table
                   exit-code: 1
                   severity: HIGH,CRITICAL
