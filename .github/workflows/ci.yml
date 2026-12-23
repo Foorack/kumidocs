@@ -79,11 +79,12 @@ jobs:
                       test-results/
                   retention-days: 14
 
-    # Runtime dependencies ship to npm users, so a HIGH or CRITICAL
-    # vulnerability in the tree fails this job and with it the publish, since
-    # publish.yml calls this workflow before releasing.
-    # Trivy reads bun.lock and skips devDependencies by default, so the scan
-    # covers the production tree that actually ships.
+    # A HIGH or CRITICAL vulnerability in the tree fails this job and with it
+    # the publish, since publish.yml calls this workflow before releasing.
+    # bun install runs first so the dependency license inventory Trivy builds
+    # from bun.lock is populated. TRIVY_INCLUDE_DEV_DEPS then includes the dev
+    # dependencies, so the scan covers the whole tree and not just the
+    # production dependencies that ship to npm users.
     security:
         name: Vulnerability scan
         runs-on: ubuntu-latest
@@ -94,11 +95,20 @@ jobs:
         steps:
             - uses: actions/checkout@v4
 
+            - uses: oven-sh/setup-bun@v2
+              with:
+                  bun-version-file: .bun-version
+
+            - name: Install dependencies
+              run: bun install --frozen-lockfile
+
             # Vulnerabilities only. misconfig reads IaC files, which this repo
             # has none of, and GitHub already scans public repos for committed
             # secrets.
             - name: Trivy vulnerability scan
               uses: aquasecurity/trivy-action@v0.36.0
+              env:
+                  TRIVY_INCLUDE_DEV_DEPS: "true"
               with:
                   scan-type: fs
                   scan-ref: .
