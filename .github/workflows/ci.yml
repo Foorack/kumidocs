@@ -78,3 +78,24 @@ jobs:
                       playwright-report/
                       test-results/
                   retention-days: 14
+
+    # Runtime dependencies ship to npm users, so a HIGH or CRITICAL
+    # vulnerability in the tree fails this job and with it the publish, since
+    # publish.yml calls this workflow before releasing.
+    # Trivy's Bun analyzer reads bun.lock, so a filesystem scan covers the
+    # whole dependency tree.
+    security:
+        runs-on: ubuntu-latest
+        timeout-minutes: 10
+        steps:
+            - uses: actions/checkout@v4
+
+            - name: Trivy vulnerability scan
+              uses: aquasecurity/trivy-action@v0.36.0
+              with:
+                  scan-type: fs
+                  scan-ref: .
+                  format: table
+                  exit-code: 1
+                  severity: HIGH,CRITICAL
+                  ignore-unfixed: true
