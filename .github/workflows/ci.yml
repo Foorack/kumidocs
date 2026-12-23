@@ -133,7 +133,9 @@ jobs:
     # bun install runs first so the dependency license inventory Trivy builds
     # from bun.lock is populated. TRIVY_INCLUDE_DEV_DEPS then includes the dev
     # dependencies, so the scan covers the whole tree and not just the
-    # production dependencies that ship to npm users.
+    # production dependencies that ship to npm users. TRIVY_DISABLE_VEX_NOTICE
+    # and TRIVY_SKIP_VERSION_CHECK drop Trivy's VEX and new-release notices, so
+    # the log holds findings and nothing else.
     security:
         name: Vulnerability scan
         runs-on: ubuntu-latest
@@ -157,7 +159,9 @@ jobs:
             - name: Trivy vulnerability scan
               uses: aquasecurity/trivy-action@v0.36.0
               env:
+                  TRIVY_DISABLE_VEX_NOTICE: "true"
                   TRIVY_INCLUDE_DEV_DEPS: "true"
+                  TRIVY_SKIP_VERSION_CHECK: "true"
               with:
                   scan-type: fs
                   scan-ref: .
@@ -175,7 +179,9 @@ jobs:
               if: always()
               uses: aquasecurity/trivy-action@v0.36.0
               env:
+                  TRIVY_DISABLE_VEX_NOTICE: "true"
                   TRIVY_INCLUDE_DEV_DEPS: "true"
+                  TRIVY_SKIP_VERSION_CHECK: "true"
               with:
                   scan-type: fs
                   scan-ref: .
