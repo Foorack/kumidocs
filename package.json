@@ -54,7 +54,7 @@
 		"@noble/hashes": "2.4.0",
 		"@playwright/test": "1.64.1",
 		"@radix-ui/react-label": "2.1.17",
-		"@radix-ui/react-slot": "1.5.0",
+		"@radix-ui/react-slot": "1.5.4",
 		"@streamdown/cjk": "1.0.4",
 		"@streamdown/code": "2.0.0",
 		"@streamdown/math": "1.1.0",
