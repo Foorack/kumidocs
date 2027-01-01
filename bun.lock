@@ -9,7 +9,7 @@
       },
       "devDependencies": {
         "@iconify-json/devicon": "1.2.89",
-        "@iconify-json/flag": "1.2.16",
+        "@iconify-json/flag": "1.2.19",
         "@iconify-json/fluent-color": "1.2.21",
         "@iconify-json/glyphs-poly": "1.2.0",
         "@iconify-json/logos": "1.2.17",
@@ -89,7 +89,7 @@
 
     "@iconify-json/devicon": ["@iconify-json/devicon@1.2.89", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-KxV7lHS5Rd6yEXNhckz+c1TdeqaMFSFMd4c/9VR0Hx3I/8v8bk3AeZEAElPvIlcjs188B/gszIMEpbzXyELzVQ=="],
 
-    "@iconify-json/flag": ["@iconify-json/flag@1.2.16", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-kqKj5IdsMJ26gKJjhYdkuqT38EFa0VHTecBn7mcil7vjvn/AOpAoCqOJqvg+DQnuuIBNT/y/GxHmrZQlbQSErg=="],
+    "@iconify-json/flag": ["@iconify-json/flag@1.2.19", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-CfMEkhea1H69Gd03xNc8xyBQyV7rTT1qvCyNkgvLfDN6TBQi+Emd9mQdW/M4xiC9tq3DAsZs1HbtxdVLV7tseg=="],
 
     "@iconify-json/fluent-color": ["@iconify-json/fluent-color@1.2.21", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-VETjGx7BMpVsCR3HV5g5t6oBGZ92XKzIRClS5xUvDn1YHAkQTF9OyF/aFdtxYOC8JROoI1SNO/Ql6jZeK7mroA=="],
 
