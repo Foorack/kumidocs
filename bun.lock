@@ -12,7 +12,7 @@
         "@iconify-json/flag": "1.2.16",
         "@iconify-json/fluent-color": "1.2.21",
         "@iconify-json/glyphs-poly": "1.2.0",
-        "@iconify-json/logos": "1.2.17",
+        "@iconify-json/logos": "1.2.21",
         "@noble/hashes": "2.4.0",
         "@playwright/test": "1.64.1",
         "@radix-ui/react-label": "2.1.17",
@@ -95,7 +95,7 @@
 
     "@iconify-json/glyphs-poly": ["@iconify-json/glyphs-poly@1.2.0", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-jFR16jUBUf49FfZ2VEDuqY+OFcUS9LGys9MehFonNjKT4jn1XV68xqvTvuQ2uQfS6XuqyybiE8xNHACnLvMcFg=="],
 
-    "@iconify-json/logos": ["@iconify-json/logos@1.2.17", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-ruCr6y5h8FW+loXwRJkz+6cJj3njyX5Ccpi+ifMgaWZPbTSCbsCccNyGomZxIdhoyDKNOmNdZuURC3tyBvDr7A=="],
+    "@iconify-json/logos": ["@iconify-json/logos@1.2.21", "", { "dependencies": { "@iconify/types": "*" } }, "sha512-iGTg0qaVfEvrmz7Cml9zDlv8S5wSOjn9Jg4MoTml9o/GKpMDbeF/tgtbPfR7/0UhzMnBfmmiKeyG6hlR3KpaaA=="],
 
     "@iconify/types": ["@iconify/types@2.0.0", "", {}, "sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg=="],
 
